@@ -840,11 +840,18 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       });
     } else {
       // Clamped lookup (not hitTest) so a pointer dragged over a header or
-      // past the sheet edge still extends the selection.
+      // past the sheet edge still extends the selection. The point is also
+      // clamped to the visible cell area: auto-scroll reveals more gradually,
+      // so the range must never include cells the user hasn't seen.
+      const container = containerRef.current;
+      const maxX = container ? container.clientWidth - 1 : local.x;
+      const maxY = container ? container.clientHeight - 1 : local.y;
+      const x = Math.max(HEADER_WIDTH, Math.min(maxX, local.x));
+      const y = Math.max(HEADER_HEIGHT, Math.min(maxY, local.y));
       selectionManager.moveTo(
         {
-          row: gridRenderer.rowAtCanvasY(local.y, scrollRef.current.top),
-          col: gridRenderer.columnAtCanvasX(local.x, scrollRef.current.left),
+          row: gridRenderer.rowAtCanvasY(y, scrollRef.current.top),
+          col: gridRenderer.columnAtCanvasX(x, scrollRef.current.left),
         },
         true,
       );
