@@ -1,7 +1,14 @@
 import "./style.css";
 
 export { Spreadsheet } from "./Spreadsheet.tsx";
-export type { SpreadsheetProps, SpreadsheetHandle, StructureChangeEvent } from "./Spreadsheet.tsx";
+export type {
+  SpreadsheetProps,
+  SpreadsheetHandle,
+  StructureChangeEvent,
+  ColumnResizeEvent,
+  RowResizeEvent,
+  ContextMenuEvent,
+} from "./Spreadsheet.tsx";
 export type {
   CellValue,
   CellAddress,
