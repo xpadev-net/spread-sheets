@@ -45,3 +45,26 @@ describe("ValidationStore", () => {
     expect(s.getValidation(5, 2)).toBeNull();
   });
 });
+
+describe("ValidationStore at scale", () => {
+  it("loads and queries thousands of single-cell rules quickly", () => {
+    const s = new ValidationStore();
+    const t0 = performance.now();
+    for (let r = 0; r < 20_000; r++) s.setValidation(range(r, 0, r, 0), a);
+    let hits = 0;
+    for (let r = 0; r < 20_000; r++) for (let c = 0; c < 10; c++) if (s.getValidation(r, c)) hits++;
+    expect(hits).toBe(20_000);
+    expect(performance.now() - t0).toBeLessThan(1500);
+  });
+
+  it("keeps whole-column rules and carves them correctly", () => {
+    const s = new ValidationStore();
+    s.setValidation(range(0, 1, 100_000, 1), a);
+    s.setValidation(range(500, 1, 500, 1), b);
+    expect(s.getValidation(499, 1)).toBe(a);
+    expect(s.getValidation(500, 1)).toBe(b);
+    expect(s.getValidation(501, 1)).toBe(a);
+    s.setValidation(range(0, 0, 200_000, 3), null);
+    expect(s.getValidation(500, 1)).toBeNull();
+  });
+});
