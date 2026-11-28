@@ -47,6 +47,12 @@ export type SpreadsheetProps = {
   onChange?: (e: CellChangeEvent) => void;
   onValidationError?: (e: ValidationErrorEvent) => void;
   onSelectionChange?: (range: CellRange) => void;
+  /**
+   * Fires once per user/API operation (paste, fill, delete, setRangeValues,
+   * undo/redo, ...) with every cell change it committed, after the per-cell
+   * `onChange` calls. Not fired when nothing changed.
+   */
+  onChangeBatch?: (events: CellChangeEvent[]) => void;
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
   /**
@@ -134,7 +140,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
@@ -145,8 +151,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
   // and the imperative handle stable by always calling through the ref.
-  const callbacksRef = useRef({ onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize });
-  callbacksRef.current = { onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize };
+  const callbacksRef = useRef({ onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize });
+  callbacksRef.current = { onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize };
 
   const dataModelRef = useRef<DataModel | null>(null);
   if (!dataModelRef.current) dataModelRef.current = new DataModel(rows, cols, initialData);
@@ -256,7 +262,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       if (ok) batch.push({ address, oldValue, newValue: value, source });
       else rejected.push(address);
     }
-    if (batch.length > 0) history.push(batch);
+    if (batch.length > 0) {
+      history.push(batch);
+      callbacksRef.current.onChangeBatch?.(batch.map((e) => ({ ...e })));
+    }
     return { batch, rejected };
   }
 
@@ -265,10 +274,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     // original value; undo/redo bypass 'reject' rules so history always moves
     // in lockstep with the data.
     const entries = direction === "undo" ? [...batch].reverse() : batch;
+    const events: CellChangeEvent[] = [];
     for (const entry of entries) {
       const value = direction === "undo" ? entry.oldValue : entry.newValue;
+      const oldValue = dataModel.getValue(entry.address.row, entry.address.col);
       writeCellValueUnchecked(entry.address, value, direction, commitCtx);
+      if (oldValue !== value) events.push({ address: entry.address, oldValue, newValue: value, source: direction });
     }
+    if (events.length > 0) callbacksRef.current.onChangeBatch?.(events);
     const rows = batch.map((e) => e.address.row);
     const cols = batch.map((e) => e.address.col);
     selectionManager.setRange({

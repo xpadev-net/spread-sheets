@@ -192,6 +192,11 @@ function App() {
             "Fires on every committed cell write, from any source.",
           ],
           [
+            <C key="a">onChangeBatch?</C>,
+            <C key="b">{"(events: CellChangeEvent[]) => void"}</C>,
+            "Fires once per operation (paste, fill, delete, setRangeValues, undo/redo, …) with every cell change it committed, after the per-cell onChange calls. Not fired when nothing changed.",
+          ],
+          [
             <C key="a">onValidationError?</C>,
             <C key="b">(e: ValidationErrorEvent) =&gt; void</C>,
             "Fires when a written value fails its cell's validation rule — including warn-mode failures, which still commit.",
