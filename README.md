@@ -99,7 +99,7 @@ validation pipeline as user edits — an imperative `setValue` on a cell with a
 | `setValue(row, col, value): boolean` | Writes a single cell. Returns `false` only if a `reject`-mode rule blocked the write. Throws `RangeError` if out of bounds. |
 | `trySetValue(row, col, value): { ok: true } \| { ok: false; message: string }` | Like `setValue`, but returns the validation message when a `reject`-mode rule blocked the write. |
 | `getRangeValues(range): CellValue[][]` | Reads a rectangular range as a 2D array. |
-| `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[] }` | Writes a rectangular range; reports which cells were written vs. rejected (`rejections` adds the validation message per rejected cell). Out-of-bounds addresses throw `RangeError` **before anything is written**, so there is no partial commit. |
+| `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[]; rejections: { address: CellAddress; message: string }[] }` | Writes a rectangular range; reports which cells were written vs. rejected (`rejections` adds the validation message per rejected cell). Out-of-bounds addresses throw `RangeError` **before anything is written**, so there is no partial commit. |
 | `getData(): CellValue[][]` | Snapshot of the entire sheet, always `rows` × `cols`. |
 | `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings. |
 | `setValidation(range, rule \| null)` | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins. |
