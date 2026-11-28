@@ -25,17 +25,69 @@ function isRealIsoDate(str: string): boolean {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
+/** Entries spanning fewer rows than this are indexed per row; taller ones (e.g. whole columns) are kept in a short list. */
+const TALL_ROWS = 64;
+/** A query range taller than this scans every entry instead of walking per-row buckets. */
+const MAX_BUCKET_WALK = 4096;
+
 /**
  * Validation rules per cell. Overlap semantics: at most one active rule per
  * cell — the most recent setValidation() call covering a cell wins.
  *
- * Rules are stored as rectangles rather than expanded per cell, so applying
- * a rule to a whole column of a huge sheet costs O(existing rules) instead
- * of O(cells). Entries are kept non-overlapping: a new call carves its range
- * out of existing entries, so a lookup is a simple containment scan.
+ * Rules are stored as non-overlapping rectangles rather than expanded per
+ * cell, so applying a rule to a whole column of a huge sheet costs O(1)
+ * instead of O(cells). A new call carves its range out of the entries it
+ * intersects. Short entries are bucketed by row so point lookups and range
+ * updates only touch nearby entries (thousands of single-cell rules stay
+ * cheap); tall entries live in a small separate set.
  */
 export class ValidationStore {
-  #entries: Entry[] = [];
+  #all = new Set<Entry>();
+  #byRow = new Map<number, Set<Entry>>();
+  #tall = new Set<Entry>();
+
+  #add(e: Entry): void {
+    this.#all.add(e);
+    if (e.r1 - e.r0 >= TALL_ROWS) {
+      this.#tall.add(e);
+      return;
+    }
+    for (let r = e.r0; r <= e.r1; r++) {
+      let bucket = this.#byRow.get(r);
+      if (!bucket) this.#byRow.set(r, (bucket = new Set()));
+      bucket.add(e);
+    }
+  }
+
+  #remove(e: Entry): void {
+    this.#all.delete(e);
+    if (e.r1 - e.r0 >= TALL_ROWS) {
+      this.#tall.delete(e);
+      return;
+    }
+    for (let r = e.r0; r <= e.r1; r++) {
+      const bucket = this.#byRow.get(r);
+      bucket?.delete(e);
+      if (bucket && bucket.size === 0) this.#byRow.delete(r);
+    }
+  }
+
+  #intersecting(r0: number, r1: number, c0: number, c1: number): Entry[] {
+    const found = new Set<Entry>();
+    const consider = (e: Entry) => {
+      if (e.r1 >= r0 && e.r0 <= r1 && e.c1 >= c0 && e.c0 <= c1) found.add(e);
+    };
+    for (const e of this.#tall) consider(e);
+    if (r1 - r0 > MAX_BUCKET_WALK) {
+      for (const e of this.#all) consider(e);
+    } else {
+      for (let r = r0; r <= r1; r++) {
+        const bucket = this.#byRow.get(r);
+        if (bucket) for (const e of bucket) consider(e);
+      }
+    }
+    return [...found];
+  }
 
   setValidation(range: CellRange, rule: ValidationRule | null): void {
     const r0 = Math.min(range.start.row, range.end.row);
@@ -43,30 +95,31 @@ export class ValidationStore {
     const c0 = Math.min(range.start.col, range.end.col);
     const c1 = Math.max(range.start.col, range.end.col);
 
-    const next: Entry[] = [];
-    for (const e of this.#entries) {
-      if (e.r1 < r0 || e.r0 > r1 || e.c1 < c0 || e.c0 > c1) {
-        next.push(e);
-        continue;
-      }
+    for (const e of this.#intersecting(r0, r1, c0, c1)) {
+      this.#remove(e);
       // Keep the parts of `e` outside the new range (up to four rectangles).
-      if (e.r0 < r0) next.push({ ...e, r1: r0 - 1 });
-      if (e.r1 > r1) next.push({ ...e, r0: r1 + 1 });
+      if (e.r0 < r0) this.#add({ ...e, r1: r0 - 1 });
+      if (e.r1 > r1) this.#add({ ...e, r0: r1 + 1 });
       const midR0 = Math.max(e.r0, r0);
       const midR1 = Math.min(e.r1, r1);
-      if (e.c0 < c0) next.push({ ...e, r0: midR0, r1: midR1, c1: c0 - 1 });
-      if (e.c1 > c1) next.push({ ...e, r0: midR0, r1: midR1, c0: c1 + 1 });
+      if (e.c0 < c0) this.#add({ ...e, r0: midR0, r1: midR1, c1: c0 - 1 });
+      if (e.c1 > c1) this.#add({ ...e, r0: midR0, r1: midR1, c0: c1 + 1 });
     }
-    if (rule) next.push({ r0, c0, r1, c1, rule });
-    this.#entries = next;
+    if (rule) this.#add({ r0, c0, r1, c1, rule });
   }
 
   clear(): void {
-    this.#entries = [];
+    this.#all.clear();
+    this.#byRow.clear();
+    this.#tall.clear();
   }
 
   getValidation(row: number, col: number): ValidationRule | null {
-    for (const e of this.#entries) {
+    const bucket = this.#byRow.get(row);
+    if (bucket) {
+      for (const e of bucket) if (col >= e.c0 && col <= e.c1) return e.rule;
+    }
+    for (const e of this.#tall) {
       if (row >= e.r0 && row <= e.r1 && col >= e.c0 && col <= e.c1) return e.rule;
     }
     return null;
