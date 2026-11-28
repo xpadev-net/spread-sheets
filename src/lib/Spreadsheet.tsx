@@ -47,6 +47,12 @@ export type SpreadsheetProps = {
   onSelectionChange?: (range: CellRange) => void;
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
+  /**
+   * How filling from a single numeric cell behaves: "increment" (default,
+   * +1 per step) or "copy" (repeat the value, like Excel/Sheets). Filling
+   * from 2+ numeric cells always continues their arithmetic series.
+   */
+  fillSingleNumber?: "increment" | "copy";
   /** Fires once when a drag-resize of a column ends, if the width changed. */
   onColumnResize?: (e: { col: number; width: number }) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
@@ -124,7 +130,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
     props;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
@@ -171,6 +177,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const tabHomeColRef = useRef<number | null>(null);
   const scrollRef = useRef({ left: 0, top: 0 });
   const dprRef = useRef(1);
+  const listOptionsCacheRef = useRef<{ rule: ValidationRule; row: number; col: number; options: string[] } | null>(null);
   const dragSelectingRef = useRef(false);
   // What a drag-select extends: a plain cell range, or a header drag that
   // extends whole columns/rows regardless of where the pointer strays.
@@ -421,7 +428,25 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     applySize();
     const observer = new ResizeObserver(applySize);
     observer.observe(container);
-    return () => observer.disconnect();
+
+    // ResizeObserver doesn't fire when devicePixelRatio changes (browser
+    // zoom, moving between monitors), so watch the resolution media query
+    // and re-arm it for the new ratio each time it fires.
+    let mql: MediaQueryList | null = null;
+    function watchDpr() {
+      mql = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      mql.addEventListener("change", onDprChange, { once: true });
+    }
+    function onDprChange() {
+      applySize();
+      watchDpr();
+    }
+    watchDpr();
+
+    return () => {
+      observer.disconnect();
+      mql?.removeEventListener("change", onDprChange);
+    };
   }, [requestRedraw]);
 
   useEffect(() => {
@@ -521,7 +546,26 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     commitCells([{ address, value: current !== true, source: "edit" }]);
   }
 
+  // Touch taps are deferred to pointerup so a scroll gesture (which the
+  // browser handles natively via touch-action: pan-x pan-y) never selects
+  // cells or toggles checkboxes.
+  const touchTapRef = useRef<{ id: number; x: number; y: number } | null>(null);
+
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    // Only the primary button acts; right/middle clicks must not select,
+    // toggle checkboxes or start resizes (leave the context menu alone).
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "touch") {
+      // Cancel the compat mousedown (it would blur the focus catcher);
+      // native panning is governed by touch-action, not this.
+      e.preventDefault();
+      touchTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      return;
+    }
+    startPointerAction(e);
+  }
+
+  function startPointerAction(e: React.PointerEvent<HTMLCanvasElement>) {
     // preventDefault() first, always — even when frozen, this stops the
     // browser's native mousedown-blur from stealing focus off the editor
     // input and interrupting an in-progress composition.
@@ -675,6 +719,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function handleCanvasPointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
+    const tap = touchTapRef.current;
+    if (tap && tap.id === e.pointerId) {
+      touchTapRef.current = null;
+      if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
+        startPointerAction(e);
+        // A tap is not a drag: end any resize/drag the action began.
+        resizingRef.current = null;
+        dragSelectingRef.current = false;
+        stopAutoScroll();
+        canvasRef.current?.releasePointerCapture(e.pointerId);
+      }
+      return;
+    }
     const resize = resizingRef.current;
     if (resize) {
       resizingRef.current = null;
@@ -732,7 +789,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   function handleCommitFill(sourceRange: CellRange, destRange: CellRange) {
     if (isComposingRef.current) return;
-    const cells = fillRange(sourceRange, destRange, dataModel);
+    const cells = fillRange(sourceRange, destRange, dataModel, { singleNumber: fillSingleNumber });
     commitCells(cells.map(({ address, value }) => ({ address, value, source: "fill" as const })));
     selectionManager.setRange(
       normalizeRange({
@@ -918,7 +975,21 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const activeRule = validationStore.getValidation(selectionManager.focus.row, selectionManager.focus.col);
   const isListEditing = editing && activeRule?.type === "list";
   const isMultiListEditing = isListEditing && activeRule.multiple === true;
-  const allListOptions = isListEditing ? (validationStore.getListOptions(selectionManager.focus, activeRule) ?? []) : [];
+  // Function-valued options can be expensive, so evaluate once per edit
+  // session (rule + cell) instead of on every keystroke-driven render.
+  let allListOptions: string[] = [];
+  if (isListEditing) {
+    const { row, col } = selectionManager.focus;
+    const cached = listOptionsCacheRef.current;
+    if (cached && cached.rule === activeRule && cached.row === row && cached.col === col) {
+      allListOptions = cached.options;
+    } else {
+      allListOptions = validationStore.getListOptions(selectionManager.focus, activeRule) ?? [];
+      listOptionsCacheRef.current = { rule: activeRule, row, col, options: allListOptions };
+    }
+  } else {
+    listOptionsCacheRef.current = null;
+  }
   // Multi-select filters by the trailing token currently being typed (not
   // the whole comma-list) so already-confirmed picks don't hide the rest
   // of the options; single-select filters by the whole typed text.
@@ -1133,6 +1204,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={() => {
+              touchTapRef.current = null;
+            }}
             onPointerLeave={handleCanvasPointerLeave}
             onDoubleClick={handleCanvasDoubleClick}
           />

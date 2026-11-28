@@ -4,7 +4,7 @@
 }
 
 .ss-canvas {
-  touch-action: none;
+  touch-action: pan-x pan-y;
 }
 
 .ss-editor-overlay {
