@@ -67,6 +67,8 @@ export class GridRenderer {
   // true until the row is explicitly resized (drag or the setRowHeight
   // API) — while true, wrap-mode overflow auto-grows the row to fit.
   #autoRowHeight: boolean[];
+  #fitCursor = 0;
+  #fitFont: string | null = null;
   #headers: (string | undefined)[]; // per column; falls back to the A/B/C label when unset
 
   constructor(
@@ -102,6 +104,7 @@ export class GridRenderer {
    * are kept.
    */
   reconfigure(columns?: ColumnDef[]): void {
+    this.#fitCursor = 0;
     const { rows, cols } = this.#dataModel;
     const heights: number[] = [];
     const auto = this.#autoRowHeight;
@@ -148,6 +151,7 @@ export class GridRenderer {
     const delta = clamped - this.getColWidth(col);
     if (delta === 0) return;
     for (let i = col + 1; i < this.#colOffsets.length; i++) this.#colOffsets[i] += delta;
+    this.#fitCursor = 0;
   }
 
   /** Explicit resize (drag or API): pins the row's height and stops auto-fit from touching it. */
@@ -188,12 +192,79 @@ export class GridRenderer {
     }
   }
 
+  /** Restarts background row pre-fitting (call after data, column width or overflow changes). */
+  invalidateRowFit(): void {
+    this.#fitCursor = 0;
+  }
+
+  /** True while rows beyond what has been drawn still need their wrap height measured. */
+  hasPendingRowFit(): boolean {
+    return this.#fitFont !== null && this.#fitCursor < this.#dataModel.rows && this.#hasWrapColumn();
+  }
+
+  #hasWrapColumn(): boolean {
+    return this.#overflow.includes("wrap");
+  }
+
+  /**
+   * Measures wrap-mode row heights for rows that haven't been drawn yet,
+   * in time-boxed chunks, so the total scroll height converges up front
+   * instead of changing (and making the scrollbar jump) as rows scroll
+   * into view. Uses all wrap columns, so a row doesn't grow later when a
+   * wrapped cell further right scrolls in. Row offsets are rebuilt once per
+   * chunk rather than once per row.
+   */
+  prefitRows(ctx: CanvasRenderingContext2D, budgetMs: number): void {
+    if (!this.hasPendingRowFit() || this.#fitFont === null) return;
+    ctx.save();
+    ctx.font = this.#fitFont;
+    const rows = this.#dataModel.rows;
+    const wrapCols: number[] = [];
+    for (let c = 0; c < this.#dataModel.cols; c++) if (this.#overflow[c] === "wrap") wrapCols.push(c);
+    const deadline = performance.now() + budgetMs;
+    const start = this.#fitCursor;
+    const heights: number[] = [];
+    let r = start;
+    for (; r < rows; r++) {
+      if (this.#autoRowHeight[r]) {
+        let maxLines = 1;
+        for (const c of wrapCols) {
+          const value = this.#dataModel.getValue(r, c);
+          if (value === null) continue;
+          const maxWidth = this.getColWidth(c) - CELL_PADDING_X * 2;
+          if (maxWidth <= 0) continue;
+          const lines = wrapLines(ctx, String(value), maxWidth).length;
+          if (lines > maxLines) maxLines = lines;
+        }
+        heights.push(Math.max(this.#defaultRowHeight, maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2, MIN_ROW_HEIGHT));
+      } else {
+        heights.push(this.getRowHeight(r));
+      }
+      if ((r & 63) === 63 && performance.now() > deadline) {
+        r++;
+        break;
+      }
+    }
+    ctx.restore();
+    const end = start + heights.length;
+    const oldEnd = this.#rowOffsets[end];
+    let offset = this.#rowOffsets[start];
+    for (let i = 0; i < heights.length; i++) {
+      offset += heights[i];
+      this.#rowOffsets[start + i + 1] = offset;
+    }
+    const delta = offset - oldEnd;
+    if (delta !== 0) for (let i = end + 1; i < this.#rowOffsets.length; i++) this.#rowOffsets[i] += delta;
+    this.#fitCursor = r;
+  }
+
   getColumnOverflow(col: number): TextOverflowMode {
     return this.#overflow[col] ?? "ellipsis";
   }
 
   setColumnOverflow(col: number, mode: TextOverflowMode): void {
     this.#overflow[col] = mode;
+    this.#fitCursor = 0;
   }
 
   totalWidth(): number {
@@ -383,6 +454,7 @@ export class GridRenderer {
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
     ctx.font = `13px ${theme.fontFamily}`;
+    this.#fitFont = ctx.font;
     ctx.textBaseline = "middle";
 
     // Auto-fit wrap-mode rows before computing anything position-dependent
