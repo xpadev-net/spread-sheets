@@ -67,4 +67,13 @@ describe("fillRange", () => {
     const m = new DataModel(3, 1, [[1234567890123455], [1234567890123456], [null]]);
     expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 2, 0), m))).toEqual([1234567890123457]);
   });
+
+  it("continues ISO dates", () => {
+    const one = new DataModel(3, 1, [["2026-01-31"], [null], [null]]);
+    const R = (r0: number, r1: number) => ({ start: { row: r0, col: 0 }, end: { row: r1, col: 0 } });
+    expect(fillRange(R(0, 0), R(1, 2), one).map((c) => c.value)).toEqual(["2026-02-01", "2026-02-02"]);
+    const two = new DataModel(4, 1, [["2026-01-01"], ["2026-01-08"], [null], [null]]);
+    expect(fillRange(R(0, 1), R(2, 3), two).map((c) => c.value)).toEqual(["2026-01-15", "2026-01-22"]);
+    expect(fillRange(R(0, 0), R(1, 2), one, { singleNumber: "copy" }).map((c) => c.value)).toEqual(["2026-01-31", "2026-01-31"]);
+  });
 });
