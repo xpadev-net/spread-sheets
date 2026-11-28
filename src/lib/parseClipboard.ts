@@ -40,7 +40,8 @@ function parseHtmlTable(html: string): string[][] | null {
  * like a multi-select "Apple, Banana" stays in one cell.
  */
 function parseDelimitedText(text: string): string[][] | null {
-  const src = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  // Excel and friends terminate the last row with a newline; don't turn it into an extra row.
+  const src = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, "");
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
