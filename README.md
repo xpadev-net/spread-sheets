@@ -74,7 +74,7 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | --- | --- | --- |
 | `rows` | `number` | Row count. Changing it resizes the sheet in place: cells beyond the new size are dropped, the selection is clamped, and undo history is cleared. |
 | `cols` | `number` | Column count. Same behaviour as `rows`. |
-| `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when the reference changes (memoize it); this resets runtime column resizes. |
+| `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when its `width`/`overflow`/`header` values change (inline literals are fine); this resets runtime column resizes. |
 | `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`. |
 | `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime. |
 | `onChange?` | `(e: CellChangeEvent) => void` | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)). |

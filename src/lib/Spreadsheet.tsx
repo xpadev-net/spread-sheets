@@ -93,6 +93,12 @@ function splitMultiSelectInput(text: string): { confirmed: string[]; currentToke
   return { confirmed, currentToken };
 }
 
+function sameColumns(a?: ColumnDef[], b?: ColumnDef[]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((x, i) => x.width === b[i].width && x.overflow === b[i].overflow && x.header === b[i].header);
+}
+
 export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(function Spreadsheet(
   props,
   ref,
@@ -304,7 +310,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const appliedGeometryRef = useRef({ rows, cols, columns });
   useLayoutEffect(() => {
     const prev = appliedGeometryRef.current;
-    if (prev.rows === rows && prev.cols === cols && prev.columns === columns) return;
+    if (prev.rows === rows && prev.cols === cols && sameColumns(prev.columns, columns)) return;
     appliedGeometryRef.current = { rows, cols, columns };
     if (prev.rows !== rows || prev.cols !== cols) {
       dataModel.resize(rows, cols);
