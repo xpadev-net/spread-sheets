@@ -4,10 +4,20 @@ import { ValidationStore } from "./ValidationStore.ts";
 
 describe("DataModel.shiftAxis", () => {
   it("inserts and deletes rows, shifting cells", () => {
-    const m = new DataModel(3, 2, [["a", "b"], ["c", "d"], ["e", "f"]]);
+    const m = new DataModel(3, 2, [
+      ["a", "b"],
+      ["c", "d"],
+      ["e", "f"],
+    ]);
     m.shiftAxis("row", 1, 2);
     expect(m.rows).toBe(5);
-    expect(m.getSnapshot()).toEqual([["a", "b"], [null, null], [null, null], ["c", "d"], ["e", "f"]]);
+    expect(m.getSnapshot()).toEqual([
+      ["a", "b"],
+      [null, null],
+      [null, null],
+      ["c", "d"],
+      ["e", "f"],
+    ]);
     m.shiftAxis("row", 0, -4);
     expect(m.getSnapshot()).toEqual([["e", "f"]]);
   });

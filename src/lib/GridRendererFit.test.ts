@@ -22,10 +22,30 @@ it("prefitRows settles total height for rows that were never drawn", () => {
   g.draw(
     {
       ...ctx,
-      clearRect() {}, fillRect() {}, beginPath() {}, rect() {}, clip() {}, fillText() {}, moveTo() {}, lineTo() {},
-      stroke() {}, arcTo() {}, closePath() {}, fill() {}, strokeRect() {}, translate() {}, setLineDash() {},
+      clearRect() {},
+      fillRect() {},
+      beginPath() {},
+      rect() {},
+      clip() {},
+      fillText() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+      arcTo() {},
+      closePath() {},
+      fill() {},
+      strokeRect() {},
+      translate() {},
+      setLineDash() {},
     } as unknown as CanvasRenderingContext2D,
-    { scrollLeft: 0, scrollTop: 0, viewportWidth: 100, viewportHeight: 50, selection: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }, activeCell: { row: 0, col: 0 } },
+    {
+      scrollLeft: 0,
+      scrollTop: 0,
+      viewportWidth: 100,
+      viewportHeight: 50,
+      selection: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+      activeCell: { row: 0, col: 0 },
+    },
   );
   expect(g.hasPendingRowFit()).toBe(true);
   while (g.hasPendingRowFit()) g.prefitRows(ctx, 5);
@@ -40,14 +60,36 @@ it("prefitRows settles total height for rows that were never drawn", () => {
 function makeCtx() {
   return {
     font: "",
-    save() {}, restore() {}, clearRect() {}, fillRect() {}, beginPath() {}, rect() {}, clip() {}, fillText() {},
-    moveTo() {}, lineTo() {}, stroke() {}, arcTo() {}, closePath() {}, fill() {}, strokeRect() {}, translate() {}, setLineDash() {},
+    save() {},
+    restore() {},
+    clearRect() {},
+    fillRect() {},
+    beginPath() {},
+    rect() {},
+    clip() {},
+    fillText() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    arcTo() {},
+    closePath() {},
+    fill() {},
+    strokeRect() {},
+    translate() {},
+    setLineDash() {},
     measureText: (t: string) => ({ width: t.length * 10 }),
   } as unknown as CanvasRenderingContext2D;
 }
 const sel = { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
 const drawAt = (g: GridRenderer, c: CanvasRenderingContext2D, scrollLeft: number) =>
-  g.draw(c, { scrollLeft, scrollTop: 0, viewportWidth: 100, viewportHeight: 60, selection: sel, activeCell: { row: 0, col: 0 } });
+  g.draw(c, {
+    scrollLeft,
+    scrollTop: 0,
+    viewportWidth: 100,
+    viewportHeight: 60,
+    selection: sel,
+    activeCell: { row: 0, col: 0 },
+  });
 
 it("does not change row or total height when scrolling horizontally after pre-fit", () => {
   const data = Array.from({ length: 30 }, () => ["a", "x".repeat(40)]);

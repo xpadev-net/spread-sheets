@@ -169,11 +169,21 @@ export class ValidationStore {
         if (!rule.strict) return { ok: true, mode };
         const options = this.getListOptions(address, rule) ?? [];
         if (rule.multiple) {
-          const parts = typeof value === "string" ? value.split(rule.separator ?? ",").map((p) => p.trim()).filter((p) => p !== "") : [];
+          const parts =
+            typeof value === "string"
+              ? value
+                  .split(rule.separator ?? ",")
+                  .map((p) => p.trim())
+                  .filter((p) => p !== "")
+              : [];
           const ok = parts.every((p) => options.includes(p));
           return ok
             ? { ok: true, mode }
-            : { ok: false, mode, message: `Value must be a comma-separated list of: ${options.join(", ")}` };
+            : {
+                ok: false,
+                mode,
+                message: `Value must be a comma-separated list of: ${options.join(", ")}`,
+              };
         }
         const ok = typeof value === "string" && options.includes(value);
         return ok
@@ -211,7 +221,10 @@ export class ValidationStore {
         if (rule.maxLength !== undefined && str.length > rule.maxLength) {
           return { ok: false, mode, message: `Value must be at most ${rule.maxLength} characters` };
         }
-        if (rule.pattern && !new RegExp(rule.pattern.source, rule.pattern.flags.replace(/[gy]/g, "")).test(str)) {
+        if (
+          rule.pattern &&
+          !new RegExp(rule.pattern.source, rule.pattern.flags.replace(/[gy]/g, "")).test(str)
+        ) {
           return { ok: false, mode, message: "Value does not match the required pattern" };
         }
         return { ok: true, mode };
@@ -231,9 +244,7 @@ export class ValidationStore {
       }
       case "custom": {
         const result = rule.validate(value, address);
-        return result === true
-          ? { ok: true, mode }
-          : { ok: false, mode, message: result };
+        return result === true ? { ok: true, mode } : { ok: false, mode, message: result };
       }
     }
   }

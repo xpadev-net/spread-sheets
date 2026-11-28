@@ -1,5 +1,11 @@
 import type { DataModel } from "./DataModel.ts";
-import { CELL_PADDING_X, LINE_HEIGHT, WRAP_VERTICAL_PADDING, ellipsize, wrapLines } from "./textLayout.ts";
+import {
+  CELL_PADDING_X,
+  LINE_HEIGHT,
+  WRAP_VERTICAL_PADDING,
+  ellipsize,
+  wrapLines,
+} from "./textLayout.ts";
 import { DEFAULT_THEME, type GridTheme } from "./theme.ts";
 import type { ValidationStore } from "./ValidationStore.ts";
 import type { CellAddress, CellRange, ColumnDef, TextOverflowMode } from "./types.ts";
@@ -63,8 +69,8 @@ export class GridRenderer {
   #colOffsets: number[]; // prefix sums, length cols + 1
   #rowOffsets: number[]; // prefix sums, length rows + 1
   #overflow: TextOverflowMode[]; // per column, length cols
-  #align: (ColumnDef["align"])[] = [];
-  #format: (ColumnDef["format"])[] = [];
+  #align: ColumnDef["align"][] = [];
+  #format: ColumnDef["format"][] = [];
   #defaultRowHeight: number;
   // true until the row is explicitly resized (drag or the setRowHeight
   // API) — while true, wrap-mode overflow auto-grows the row to fit.
@@ -146,7 +152,7 @@ export class GridRenderer {
    * dimensions have changed.
    */
   shiftAxis(axis: "row" | "col", at: number, delta: number): void {
-    const splice = <T,>(arr: T[], fill: T): T[] => {
+    const splice = <T>(arr: T[], fill: T): T[] => {
       const out = arr.slice();
       if (delta > 0) out.splice(at, 0, ...Array.from({ length: delta }, () => fill));
       else out.splice(at, -delta);
@@ -245,7 +251,8 @@ export class GridRenderer {
     // columns — the cheap estimate that keeps the first paint fast; the
     // background pass settles them afterwards.
     const wrapCols: number[] = [];
-    for (let c = visible.startCol; c <= visible.endCol; c++) if (this.#overflow[c] === "wrap") wrapCols.push(c);
+    for (let c = visible.startCol; c <= visible.endCol; c++)
+      if (this.#overflow[c] === "wrap") wrapCols.push(c);
     if (wrapCols.length > 0) this.#everFit = true;
     for (let r = Math.max(visible.startRow, this.#fitCursor); r <= visible.endRow; r++) {
       if (!this.#autoRowHeight[r]) continue;
@@ -267,10 +274,14 @@ export class GridRenderer {
       if (value === null) continue;
       const maxWidth = this.getColWidth(c) - CELL_PADDING_X * 2;
       if (maxWidth <= 0) continue;
-      const lines = wrapLines(ctx, (this.#format[c]?.(value) ?? String(value)), maxWidth).length;
+      const lines = wrapLines(ctx, this.#format[c]?.(value) ?? String(value), maxWidth).length;
       if (lines > maxLines) maxLines = lines;
     }
-    return Math.max(this.#defaultRowHeight, maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2, MIN_ROW_HEIGHT);
+    return Math.max(
+      this.#defaultRowHeight,
+      maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2,
+      MIN_ROW_HEIGHT,
+    );
   }
 
   /** Restarts background row pre-fitting (call after data, column width or overflow changes). */
@@ -306,7 +317,9 @@ export class GridRenderer {
     const heights: number[] = [];
     let r = start;
     for (; r < rows; r++) {
-      heights.push(this.#autoRowHeight[r] ? this.#fitHeight(ctx, r, wrapCols) : this.getRowHeight(r));
+      heights.push(
+        this.#autoRowHeight[r] ? this.#fitHeight(ctx, r, wrapCols) : this.getRowHeight(r),
+      );
       if ((r & 15) === 15 && performance.now() > deadline) {
         r++;
         break;
@@ -321,7 +334,8 @@ export class GridRenderer {
       this.#rowOffsets[start + i + 1] = offset;
     }
     const delta = offset - oldEnd;
-    if (delta !== 0) for (let i = end + 1; i < this.#rowOffsets.length; i++) this.#rowOffsets[i] += delta;
+    if (delta !== 0)
+      for (let i = end + 1; i < this.#rowOffsets.length; i++) this.#rowOffsets[i] += delta;
     this.#fitCursor = r;
     if (r >= rows) {
       this.#fitDirty = false;
@@ -354,7 +368,12 @@ export class GridRenderer {
     return Math.min(this.#dataModel.rows - 1, offsetAt(this.#rowOffsets, y));
   }
 
-  getVisibleRange(scrollLeft: number, scrollTop: number, viewportWidth: number, viewportHeight: number): VisibleRange {
+  getVisibleRange(
+    scrollLeft: number,
+    scrollTop: number,
+    viewportWidth: number,
+    viewportHeight: number,
+  ): VisibleRange {
     const startRow = Math.max(0, this.#rowAt(scrollTop));
     const endRow = Math.min(this.#dataModel.rows - 1, this.#rowAt(scrollTop + viewportHeight));
     const startCol = Math.max(0, this.#colAt(scrollLeft));
@@ -367,7 +386,12 @@ export class GridRenderer {
    * viewport's top-left, i.e. NOT yet offset by scroll) to a cell address.
    * Returns null when the point falls on a header or outside the sheet.
    */
-  hitTest(canvasX: number, canvasY: number, scrollLeft: number, scrollTop: number): CellAddress | null {
+  hitTest(
+    canvasX: number,
+    canvasY: number,
+    scrollLeft: number,
+    scrollTop: number,
+  ): CellAddress | null {
     if (canvasX < HEADER_WIDTH || canvasY < HEADER_HEIGHT) return null;
     const x = canvasX - HEADER_WIDTH + scrollLeft;
     const y = canvasY - HEADER_HEIGHT + scrollTop;
@@ -453,7 +477,17 @@ export class GridRenderer {
     };
   }
 
-  #drawCellText(ctx: CanvasRenderingContext2D, theme: GridTheme, text: string, x: number, y: number, width: number, height: number, mode: TextOverflowMode, align: "left" | "center" | "right"): void {
+  #drawCellText(
+    ctx: CanvasRenderingContext2D,
+    theme: GridTheme,
+    text: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    mode: TextOverflowMode,
+    align: "left" | "center" | "right",
+  ): void {
     const maxWidth = width - CELL_PADDING_X * 2;
     if (maxWidth <= 0) return;
 
@@ -465,7 +499,12 @@ export class GridRenderer {
     ctx.rect(x, y, width, height);
     ctx.clip();
     ctx.fillStyle = theme.text;
-    const textX = align === "right" ? x + width - CELL_PADDING_X : align === "center" ? x + width / 2 : x + CELL_PADDING_X;
+    const textX =
+      align === "right"
+        ? x + width - CELL_PADDING_X
+        : align === "center"
+          ? x + width / 2
+          : x + CELL_PADDING_X;
     ctx.textAlign = align;
 
     if (mode === "wrap") {
@@ -482,7 +521,14 @@ export class GridRenderer {
     ctx.restore();
   }
 
-  #drawCheckbox(ctx: CanvasRenderingContext2D, theme: GridTheme, checked: boolean, x: number, y: number, height: number): void {
+  #drawCheckbox(
+    ctx: CanvasRenderingContext2D,
+    theme: GridTheme,
+    checked: boolean,
+    x: number,
+    y: number,
+    height: number,
+  ): void {
     const size = CHECKBOX_SIZE;
     const boxX = x + CELL_PADDING_X;
     const boxY = y + (height - size) / 2;
@@ -533,7 +579,10 @@ export class GridRenderer {
     // Auto-fit wrap-mode rows before computing anything position-dependent
     // below — row heights (and therefore the visible range and every Y
     // offset) can change here.
-    this.#autoFitRowHeights(ctx, this.getVisibleRange(scrollLeft, scrollTop, viewportWidth, viewportHeight));
+    this.#autoFitRowHeights(
+      ctx,
+      this.getVisibleRange(scrollLeft, scrollTop, viewportWidth, viewportHeight),
+    );
     const visible = this.getVisibleRange(scrollLeft, scrollTop, viewportWidth, viewportHeight);
 
     // Selection fill (behind cell content)
@@ -541,8 +590,14 @@ export class GridRenderer {
     const selRect = {
       x: HEADER_WIDTH + this.getColX(selection.start.col) - scrollLeft,
       y: HEADER_HEIGHT + this.getRowY(selection.start.row) - scrollTop,
-      width: this.getColX(selection.end.col) + this.getColWidth(selection.end.col) - this.getColX(selection.start.col),
-      height: this.getRowY(selection.end.row) + this.getRowHeight(selection.end.row) - this.getRowY(selection.start.row),
+      width:
+        this.getColX(selection.end.col) +
+        this.getColWidth(selection.end.col) -
+        this.getColX(selection.start.col),
+      height:
+        this.getRowY(selection.end.row) +
+        this.getRowHeight(selection.end.row) -
+        this.getRowY(selection.start.row),
     };
     ctx.fillRect(selRect.x, selRect.y, selRect.width, selRect.height);
 
@@ -563,7 +618,17 @@ export class GridRenderer {
         } else if (value !== null) {
           const format = this.#format[c];
           const align = this.#align[c] ?? (typeof value === "number" ? "right" : "left");
-          this.#drawCellText(ctx, theme, format ? format(value) : String(value), x, y, width, rowHeight, this.getColumnOverflow(c), align);
+          this.#drawCellText(
+            ctx,
+            theme,
+            format ? format(value) : String(value),
+            x,
+            y,
+            width,
+            rowHeight,
+            this.getColumnOverflow(c),
+            align,
+          );
         }
 
         if (this.#dataModel.hasWarning(r, c)) {
@@ -619,7 +684,11 @@ export class GridRenderer {
       // Set explicitly each time so a selected header's colour can't leak into the next one.
       ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
       ctx.strokeRect(x + 0.5, 0.5, width, HEADER_HEIGHT - 1);
-      const headerText = ellipsize(ctx, this.#headers[c] ?? columnLabel(c), Math.max(0, width - CELL_PADDING_X * 2));
+      const headerText = ellipsize(
+        ctx,
+        this.#headers[c] ?? columnLabel(c),
+        Math.max(0, width - CELL_PADDING_X * 2),
+      );
       ctx.fillText(headerText, x + width / 2, HEADER_HEIGHT / 2);
     }
     for (let r = visible.startRow; r <= visible.endRow; r++) {

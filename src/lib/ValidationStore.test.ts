@@ -19,7 +19,8 @@ test("number rejects whitespace, booleans, hex, exponent", () => {
 
 test("date rejects non-existent calendar dates", () => {
   const s = store({ type: "date" });
-  for (const v of ["2024-02-30", "2024-13-45", "2023-02-29"]) expect(s.evaluate(A, v).ok).toBe(false);
+  for (const v of ["2024-02-30", "2024-13-45", "2023-02-29"])
+    expect(s.evaluate(A, v).ok).toBe(false);
   for (const v of ["2024-02-29", "2024-12-31"]) expect(s.evaluate(A, v).ok).toBe(true);
 });
 
@@ -45,7 +46,13 @@ test("number accepts exponent literals", () => {
 });
 
 test("multi list honours a custom separator", () => {
-  const s = store({ type: "list", values: ["Tokyo, Japan", "Osaka"], strict: true, multiple: true, separator: ";" });
+  const s = store({
+    type: "list",
+    values: ["Tokyo, Japan", "Osaka"],
+    strict: true,
+    multiple: true,
+    separator: ";",
+  });
   expect(s.evaluate(A, "Tokyo, Japan; Osaka").ok).toBe(true);
   expect(s.evaluate(A, "Tokyo, Japan, Osaka").ok).toBe(false);
 });

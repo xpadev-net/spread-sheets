@@ -233,7 +233,10 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
           props.onUndo();
           return;
         }
-        if (mod && ((e.shiftKey && (e.key === "z" || e.key === "Z")) || e.key === "y" || e.key === "Y")) {
+        if (
+          mod &&
+          ((e.shiftKey && (e.key === "z" || e.key === "Z")) || e.key === "y" || e.key === "Y")
+        ) {
           e.preventDefault();
           props.onRedo();
           return;
@@ -339,13 +342,23 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
             }
             return;
           }
-          if (props.onCommit(inputRef.current?.value ?? "", { dRow: e.shiftKey ? -1 : 1, dCol: 0 }) !== false) {
+          if (
+            props.onCommit(inputRef.current?.value ?? "", {
+              dRow: e.shiftKey ? -1 : 1,
+              dCol: 0,
+            }) !== false
+          ) {
             resetToHidden();
           }
           return;
         case "Tab":
           e.preventDefault();
-          if (props.onCommit(inputRef.current?.value ?? "", { dRow: 0, dCol: e.shiftKey ? -1 : 1 }) !== false) {
+          if (
+            props.onCommit(inputRef.current?.value ?? "", {
+              dRow: 0,
+              dCol: e.shiftKey ? -1 : 1,
+            }) !== false
+          ) {
             resetToHidden();
           }
           return;
