@@ -82,6 +82,7 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | `onChangeBatch?` | `(events: CellChangeEvent[]) => void` | Fires once per operation (paste, fill, delete, `setRangeValues`, undo/redo, …) with every cell change it committed, after the per-cell `onChange` calls. Not fired when nothing changed. Use it to persist a 10,000-cell paste in one call. |
 | `onValidationError?` | `(e: ValidationErrorEvent) => void` | Fires when a written value fails its cell's validation rule — including `warn`-mode failures, which still commit. |
 | `onSelectionChange?` | `(range: CellRange) => void` | Fires whenever the selected range changes. |
+| `rejectBehavior?` | `"discard" \| "keep-editing"` | What Enter/Tab does with a value a `reject`-mode rule refuses. `"discard"` (default) closes the editor and keeps the old value. `"keep-editing"` leaves the editor open on the cell with the rule's message shown, so the user can fix it or press Escape to revert. Blur/click-away commits still discard. |
 | `autoFocus?` | `boolean` | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs. |
 | `onColumnResize?` | `(e: { col: number; width: number }) => void` | Fires once when a drag-resize of a column ends, if the width changed. Not fired for `setColumnWidth`. |
 | `onRowResize?` | `(e: { row: number; height: number }) => void` | Fires once when a drag-resize of a row ends, if the height changed. Not fired for `setRowHeight`. |
