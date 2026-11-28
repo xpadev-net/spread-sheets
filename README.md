@@ -81,6 +81,8 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | `onValidationError?` | `(e: ValidationErrorEvent) => void` | Fires when a written value fails its cell's validation rule — including `warn`-mode failures, which still commit. |
 | `onSelectionChange?` | `(range: CellRange) => void` | Fires whenever the selected range changes. |
 | `autoFocus?` | `boolean` | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs. |
+| `onColumnResize?` | `(e: { col: number; width: number }) => void` | Fires once when a drag-resize of a column ends, if the width changed. Not fired for `setColumnWidth`. |
+| `onRowResize?` | `(e: { row: number; height: number }) => void` | Fires once when a drag-resize of a row ends, if the height changed. Not fired for `setRowHeight`. |
 
 Callbacks may be inline functions; the latest one is always used without re-subscribing.
 
@@ -102,6 +104,7 @@ validation pipeline as user edits — an imperative `setValue` on a cell with a
 | `getValidation(row, col): ValidationRule \| null` | Reads the active rule for a cell. |
 | `getSelection(): CellRange` | Reads the current selection. |
 | `setSelection(range)` | Sets the current selection. |
+| `scrollToCell(row, col)` | Scrolls the minimum amount to bring the cell fully into view. |
 | `getColumnWidth(col): number` / `setColumnWidth(col, width)` | Reads/sets a column's width in pixels. `setColumnWidth` pins the column the same way a manual drag-resize does. |
 | `getRowHeight(row): number` / `setRowHeight(row, height)` | Reads/sets a row's height in pixels. `setRowHeight` pins the row against the automatic wrap-height growth described below. |
 | `getColumnOverflow(col): TextOverflowMode` / `setColumnOverflow(col, mode)` | Reads/sets a column's text overflow behavior at runtime. |
