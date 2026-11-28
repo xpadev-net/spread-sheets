@@ -546,11 +546,13 @@ export class GridRenderer {
     for (let c = visible.startCol; c <= visible.endCol; c++) {
       const x = HEADER_WIDTH + this.getColX(c) - scrollLeft;
       const width = this.getColWidth(c);
-      if (c >= selection.start.col && c <= selection.end.col) {
-        ctx.fillStyle = "#d3e3fd";
+      const selected = c >= selection.start.col && c <= selection.end.col;
+      if (selected) {
+        ctx.fillStyle = theme.headerSelectedBg;
         ctx.fillRect(x, 0, width, HEADER_HEIGHT);
-        ctx.fillStyle = "#5f6368";
       }
+      // Set explicitly each time so a selected header's colour can't leak into the next one.
+      ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
       ctx.strokeRect(x + 0.5, 0.5, width, HEADER_HEIGHT - 1);
       const headerText = ellipsize(ctx, this.#headers[c] ?? columnLabel(c), Math.max(0, width - CELL_PADDING_X * 2));
       ctx.fillText(headerText, x + width / 2, HEADER_HEIGHT / 2);
@@ -558,11 +560,12 @@ export class GridRenderer {
     for (let r = visible.startRow; r <= visible.endRow; r++) {
       const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
       const rowHeight = this.getRowHeight(r);
-      if (r >= selection.start.row && r <= selection.end.row) {
-        ctx.fillStyle = "#d3e3fd";
+      const selected = r >= selection.start.row && r <= selection.end.row;
+      if (selected) {
+        ctx.fillStyle = theme.headerSelectedBg;
         ctx.fillRect(0, y, HEADER_WIDTH, rowHeight);
-        ctx.fillStyle = "#5f6368";
       }
+      ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
       ctx.strokeRect(0.5, y + 0.5, HEADER_WIDTH, rowHeight);
       ctx.fillText(String(r + 1), HEADER_WIDTH / 2, y + rowHeight / 2);
     }

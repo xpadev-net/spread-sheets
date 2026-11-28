@@ -12,6 +12,8 @@ export type GridTheme = {
   headerBg: string;
   headerText: string;
   headerBorder: string;
+  headerSelectedBg: string;
+  headerSelectedText: string;
   accent: string;
   selectionFill: string;
   warning: string;
@@ -28,6 +30,8 @@ const TOKENS: Record<keyof GridTheme, [cssVar: string, fallback: string]> = {
   headerBg: ["--ss-header-bg", "#f8f9fa"],
   headerText: ["--ss-header-text", "#5f6368"],
   headerBorder: ["--ss-header-border", "#c4c7c5"],
+  headerSelectedBg: ["--ss-header-selected-bg", "#d3e3fd"],
+  headerSelectedText: ["--ss-header-selected-text", "#1f1f1f"],
   accent: ["--ss-accent", "#1a73e8"],
   selectionFill: ["--ss-selection-fill", "rgba(26, 115, 232, 0.08)"],
   warning: ["--ss-warning", "#d93025"],
