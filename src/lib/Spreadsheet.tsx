@@ -1318,15 +1318,32 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       const focus = selectionManager.focus;
       const lastRow = dataModel.rows - 1;
       const lastCol = dataModel.cols - 1;
+      // Jump targets must not land on a hidden row/column (an invisible active
+      // cell): settle on the nearest visible one, preferring direction `dir`.
+      const snap = (axis: "row" | "col", index: number, dir: number): number => {
+        const max = axis === "row" ? lastRow : lastCol;
+        const hidden = (i: number) =>
+          axis === "row" ? gridRenderer.isRowHidden(i) : gridRenderer.isColumnHidden(i);
+        const step = dir < 0 ? -1 : 1;
+        for (const d of [step, -step]) {
+          for (let i = index; i >= 0 && i <= max; i += d) if (!hidden(i)) return i;
+        }
+        return index;
+      };
+      const moveSnapped = (row: number, col: number, dRow: number, dCol: number) =>
+        selectionManager.moveTo(
+          { row: snap("row", row, dRow), col: snap("col", col, dCol) },
+          extend,
+        );
       switch (target.kind) {
         case "rowStart":
-          selectionManager.moveTo({ row: focus.row, col: 0 }, extend);
+          moveSnapped(focus.row, 0, 1, 1);
           return;
         case "rowEnd":
-          selectionManager.moveTo({ row: focus.row, col: lastCol }, extend);
+          moveSnapped(focus.row, lastCol, -1, -1);
           return;
         case "gridStart":
-          selectionManager.moveTo({ row: 0, col: 0 }, extend);
+          moveSnapped(0, 0, 1, 1);
           return;
         case "gridEnd": {
           // Last used cell (bottom-right of the data), like Excel's Ctrl+End.
@@ -1340,7 +1357,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
               }
             }
           }
-          selectionManager.moveTo({ row: maxRow, col: maxCol }, extend);
+          moveSnapped(maxRow, maxCol, -1, -1);
           return;
         }
         case "page": {
@@ -1379,7 +1396,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
               c = dCol > 0 ? lastCol : dCol < 0 ? 0 : focus.col;
             }
           }
-          selectionManager.moveTo({ row: r, col: c }, extend);
+          moveSnapped(r, c, dRow || -1, dCol || -1);
           return;
         }
       }
