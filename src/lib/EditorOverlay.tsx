@@ -68,6 +68,8 @@ export type EditorOverlayHandle = {
   /** Sets the DOM value directly (edit-existing mode) without touching React state or calling .focus(). */
   beginExisting: (value: string) => void;
   getValue: () => string;
+  /** Clears the draft and collapses the box, as after a normal commit. */
+  reset: () => void;
 };
 
 export type EditorOverlayProps = {
@@ -188,6 +190,9 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
       },
       getValue() {
         return inputRef.current?.value ?? "";
+      },
+      reset() {
+        resetToHidden();
       },
     }));
 

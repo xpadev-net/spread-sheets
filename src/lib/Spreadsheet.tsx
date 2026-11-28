@@ -162,6 +162,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const activeCellId = `${idPrefix}-active-cell`;
   const listboxId = `${idPrefix}-listbox`;
   const tooltipId = `${idPrefix}-warning`;
+  const rejectionId = `${idPrefix}-rejection`;
   const optionId = (index: number) => `${idPrefix}-option-${index}`;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
@@ -612,6 +613,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const value = editorRef.current?.getValue() ?? "";
     const address = selectionManager.focus;
     commitCells([{ address, value: coerceEditValue(address, value), source: "edit" }]);
+    // A rejected keep-editing draft (or any leftover text) must not leak into
+    // the next cell's edit, since the same textarea catches keystrokes.
+    editorRef.current?.reset();
     setEditing(false);
   }
 
@@ -1349,7 +1353,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             activeDescendantId={activeCellId}
             listboxId={showDropdown ? listboxId : undefined}
             highlightedOptionId={showDropdown && dropdownHighlight >= 0 ? optionId(dropdownHighlight) : undefined}
-            describedById={warningRect && warningMessage ? tooltipId : undefined}
+            describedById={editRejection ? rejectionId : warningRect && warningMessage ? tooltipId : undefined}
             rect={activeCellRect}
             editing={editing}
             overflowMode={gridRenderer.getColumnOverflow(activeCell.col)}
@@ -1453,7 +1457,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           {fillPreviewStyle && <div style={fillPreviewStyle} />}
           {editing && editRejection && (
             <WarningTooltip
-              id={tooltipId}
+              id={rejectionId}
+              role="alert"
               rect={gridRenderer.cellRect(editRejection.address, scrollLeft, scrollTop)}
               message={editRejection.message}
             />
