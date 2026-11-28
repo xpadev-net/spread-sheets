@@ -145,6 +145,41 @@ export class GridRenderer {
   }
 
   /**
+   * Mirrors a DataModel row/column insert (`delta > 0`) or delete
+   * (`delta < 0`) in the geometry: surviving rows keep their heights (and
+   * auto-fit flag), surviving columns keep their width/overflow/align/
+   * format/header; inserted ones get defaults. Call after the model's
+   * dimensions have changed.
+   */
+  shiftAxis(axis: "row" | "col", at: number, delta: number): void {
+    const splice = <T>(arr: T[], fill: T): T[] => {
+      const out = arr.slice();
+      if (delta > 0) out.splice(at, 0, ...Array.from({ length: delta }, () => fill));
+      else out.splice(at, -delta);
+      return out;
+    };
+    if (axis === "row") {
+      const heights: number[] = [];
+      for (let r = 0; r < this.#autoRowHeight.length; r++) heights.push(this.getRowHeight(r));
+      const h = splice(heights, this.#defaultRowHeight);
+      this.#autoRowHeight = splice(this.#autoRowHeight, true);
+      this.#rowOffsets = [0];
+      for (let r = 0; r < h.length; r++) this.#rowOffsets.push(this.#rowOffsets[r] + h[r]);
+    } else {
+      const widths: number[] = [];
+      for (let c = 0; c < this.#overflow.length; c++) widths.push(this.getColWidth(c));
+      const w = splice(widths, DEFAULT_COL_WIDTH);
+      this.#overflow = splice(this.#overflow, "ellipsis" as TextOverflowMode);
+      this.#align = splice(this.#align, undefined);
+      this.#format = splice(this.#format, undefined);
+      this.#headers = splice(this.#headers, undefined);
+      this.#colOffsets = [0];
+      for (let c = 0; c < w.length; c++) this.#colOffsets.push(this.#colOffsets[c] + w[c]);
+    }
+    this.invalidateRowFit();
+  }
+
+  /**
    * Applies only the presentation options (`align`, `format`) of `columns`
    * without touching widths, so runtime column resizes survive and an
    * inline `format` function doesn't force a full geometry reset.

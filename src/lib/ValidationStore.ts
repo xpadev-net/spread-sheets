@@ -108,6 +108,33 @@ export class ValidationStore {
     if (rule) this.#add({ r0, c0, r1, c1, rule });
   }
 
+  /**
+   * Keeps rules attached to their cells across a row/column insert
+   * (`delta > 0`, before `at`; a rule spanning `at` grows) or delete
+   * (`delta < 0`; the deleted span is cut out and emptied rules vanish).
+   */
+  shiftAxis(axis: "row" | "col", at: number, delta: number): void {
+    const entries = [...this.#all];
+    this.clear();
+    const count = Math.abs(delta);
+    for (const e of entries) {
+      let lo = axis === "row" ? e.r0 : e.c0;
+      let hi = axis === "row" ? e.r1 : e.c1;
+      if (delta > 0) {
+        if (lo >= at) lo += count;
+        if (hi >= at) hi += count;
+      } else {
+        const end = at + count; // exclusive
+        const mapLo = lo < at ? lo : lo >= end ? lo - count : at;
+        const mapHi = hi < at ? hi : hi >= end ? hi - count : at - 1;
+        lo = mapLo;
+        hi = mapHi;
+        if (hi < lo) continue;
+      }
+      this.#add(axis === "row" ? { ...e, r0: lo, r1: hi } : { ...e, c0: lo, c1: hi });
+    }
+  }
+
   clear(): void {
     this.#all.clear();
     this.#byRow.clear();
