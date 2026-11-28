@@ -808,21 +808,40 @@ export class GridRenderer {
     );
     const visible = this.getVisibleRange(scrollLeft, scrollTop, viewportWidth, viewportHeight);
 
-    // Selection fill (behind cell content)
-    ctx.fillStyle = theme.selectionFill;
+    // Selection geometry. Edges come from on-screen positions (not content
+    // offsets) so a range straddling the frozen divider stays consistent, and
+    // painting is clipped to the pane(s) the range starts in: a scrolled
+    // selection must slide under the frozen strips, not over them.
+    const fz = this.getEffectiveFrozen();
+    const paneX = HEADER_WIDTH + this.frozenWidth();
+    const paneY = HEADER_HEIGHT + this.frozenHeight();
+    const selX0 = this.colScreenX(selection.start.col, scrollLeft);
+    const selY0 = this.rowScreenY(selection.start.row, scrollTop);
+    const selX1 =
+      this.colScreenX(selection.end.col, scrollLeft) + this.getColWidth(selection.end.col);
+    const selY1 =
+      this.rowScreenY(selection.end.row, scrollTop) + this.getRowHeight(selection.end.row);
     const selRect = {
-      x: this.colScreenX(selection.start.col, scrollLeft),
-      y: this.rowScreenY(selection.start.row, scrollTop),
-      width:
-        this.getColX(selection.end.col) +
-        this.getColWidth(selection.end.col) -
-        this.getColX(selection.start.col),
-      height:
-        this.getRowY(selection.end.row) +
-        this.getRowHeight(selection.end.row) -
-        this.getRowY(selection.start.row),
+      x: selX0,
+      y: selY0,
+      width: Math.max(selX1, selection.end.col >= fz.cols ? paneX : selX1) - selX0,
+      height: Math.max(selY1, selection.end.row >= fz.rows ? paneY : selY1) - selY0,
     };
-    ctx.fillRect(selRect.x, selRect.y, selRect.width, selRect.height);
+    const clipTo = (startRow: number, startCol: number) => {
+      const left = startCol < fz.cols ? HEADER_WIDTH : paneX;
+      const top = startRow < fz.rows ? HEADER_HEIGHT : paneY;
+      ctx.beginPath();
+      ctx.rect(left, top, Math.max(0, viewportWidth - left), Math.max(0, viewportHeight - top));
+      ctx.clip();
+    };
+    const drawSelectionFill = () => {
+      ctx.save();
+      clipTo(selection.start.row, selection.start.col);
+      ctx.fillStyle = theme.selectionFill;
+      ctx.fillRect(selRect.x, selRect.y, selRect.width, selRect.height);
+      ctx.restore();
+    };
+    drawSelectionFill();
 
     // Cell contents + gridlines. Four passes so frozen rows/columns stay put
     // and scrolled cells are clipped away from underneath them.
@@ -883,14 +902,20 @@ export class GridRenderer {
 
     // Active cell border
     const activeRect = this.cellRect(activeCell, scrollLeft, scrollTop);
+    ctx.save();
+    clipTo(activeCell.row, activeCell.col);
     ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 2;
     ctx.strokeRect(activeRect.x + 1, activeRect.y + 1, activeRect.width - 2, activeRect.height - 2);
+    ctx.restore();
 
     // Selection border (whole range)
+    ctx.save();
+    clipTo(selection.start.row, selection.start.col);
     ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 1;
     ctx.strokeRect(selRect.x + 0.5, selRect.y + 0.5, selRect.width - 1, selRect.height - 1);
+    ctx.restore();
 
     // Headers
     ctx.fillStyle = theme.headerBg;
