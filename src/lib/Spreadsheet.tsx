@@ -619,6 +619,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     drawNow();
   }, [rows, cols, columns, dataModel, selectionManager, gridRenderer, history, drawNow]);
 
+  // `align` / `format` are presentation only: apply them on every `columns`
+  // change without the geometry reset above (which would drop runtime resizes).
+  useLayoutEffect(() => {
+    gridRenderer.setColumnPresentation(columns);
+    drawNow();
+  }, [columns, gridRenderer, drawNow]);
+
   // Follow `validations` changes (by reference — memoize it). Replaces all
   // rules, including ones added at runtime via setValidation.
   const appliedValidationsRef = useRef(validations);
