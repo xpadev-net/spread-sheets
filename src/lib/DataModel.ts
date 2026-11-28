@@ -93,6 +93,35 @@ export class DataModel {
     this.#notify(null);
   }
 
+  /**
+   * Inserts (`delta > 0`) blank rows/cols before index `at`, or deletes
+   * (`delta < 0`) `-delta` rows/cols starting at `at`, shifting cells and
+   * warnings and changing the sheet's dimensions accordingly.
+   */
+  shiftAxis(axis: "row" | "col", at: number, delta: number): void {
+    if (delta === 0) return;
+    const count = Math.abs(delta);
+    const remap = (index: number): number | null => {
+      if (delta > 0) return index >= at ? index + count : index;
+      if (index < at) return index;
+      if (index < at + count) return null;
+      return index - count;
+    };
+    for (const map of [this.#cells, this.#warningMessages] as Map<string, unknown>[]) {
+      const entries = [...map.entries()];
+      map.clear();
+      for (const [k, v] of entries) {
+        const [r, c] = k.split(",").map(Number);
+        const n = remap(axis === "row" ? r : c);
+        if (n === null) continue;
+        map.set(axis === "row" ? key(n, c) : key(r, n), v);
+      }
+    }
+    if (axis === "row") this.#rows += delta;
+    else this.#cols += delta;
+    this.#notify(null);
+  }
+
   getRangeValues(range: CellRange): CellValue[][] {
     const out: CellValue[][] = [];
     for (let r = range.start.row; r <= range.end.row; r++) {

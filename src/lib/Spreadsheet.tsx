@@ -74,6 +74,14 @@ export type SpreadsheetProps = {
    * from 2+ numeric cells always continues their arithmetic series.
    */
   fillSingleNumber?: "increment" | "copy";
+  /**
+   * Fires after `insertRows` / `deleteRows` / `insertCols` / `deleteCols`
+   * with the new dimensions. The grid shifts its data, validation rules,
+   * warnings and row heights itself, but `rows` / `cols` (and `columns`,
+   * for column operations) are still props: update them to match so the
+   * next render agrees. Undo history is cleared by structural changes.
+   */
+  onStructureChange?: (e: StructureChangeEvent) => void;
   /** Fires once when a drag-resize of a column ends, if the width changed. */
   onColumnResize?: (e: { col: number; width: number }) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
@@ -95,7 +103,23 @@ export type SpreadsheetProps = {
   ariaLabel?: string;
 };
 
+export type StructureChangeEvent = {
+  type: "insertRows" | "deleteRows" | "insertCols" | "deleteCols";
+  /** Index of the first inserted / deleted row or column. */
+  at: number;
+  count: number;
+  /** Dimensions after the change. */
+  rows: number;
+  cols: number;
+};
+
 export type SpreadsheetHandle = {
+  /** Inserts `count` blank rows before `at` (`at === rows` appends). See `onStructureChange`. */
+  insertRows: (at: number, count?: number) => void;
+  /** Deletes `count` rows starting at `at`. */
+  deleteRows: (at: number, count?: number) => void;
+  insertCols: (at: number, count?: number) => void;
+  deleteCols: (at: number, count?: number) => void;
   getValue: (row: number, col: number) => CellValue;
   setValue: (row: number, col: number, value: CellValue) => boolean;
   /** Like `setValue`, but reports why a `reject`-mode rule blocked the write. */
@@ -181,7 +205,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, onContextMenu, autoFocus = true, fillSingleNumber, validateOnLoad = true, rejectBehavior = "discard" } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, onContextMenu, onStructureChange, autoFocus = true, fillSingleNumber, validateOnLoad = true, rejectBehavior = "discard" } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
@@ -193,8 +217,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
   // and the imperative handle stable by always calling through the ref.
-  const callbacksRef = useRef({ onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize, onContextMenu });
-  callbacksRef.current = { onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize, onContextMenu };
+  const callbacksRef = useRef({ onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize, onContextMenu, onStructureChange });
+  callbacksRef.current = { onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize, onContextMenu, onStructureChange };
 
   const dataModelRef = useRef<DataModel | null>(null);
   if (!dataModelRef.current) dataModelRef.current = new DataModel(rows, cols, initialData);
@@ -1292,6 +1316,31 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
   }
 
+  function structure(type: StructureChangeEvent["type"], axis: "row" | "col", at: number, delta: number) {
+    const count = Math.abs(delta);
+    const size = axis === "row" ? dataModel.rows : dataModel.cols;
+    if (!Number.isInteger(at) || !Number.isInteger(count) || count < 1) {
+      throw new RangeError(`${type}: at and count must be integers, count >= 1`);
+    }
+    if (delta > 0 ? at < 0 || at > size : at < 0 || at + count > size) {
+      throw new RangeError(`${type}: range out of bounds for ${size} ${axis}s`);
+    }
+    if (delta < 0 && count >= size) throw new RangeError(`${type}: cannot delete every ${axis}`);
+    if (isComposingRef.current) return;
+    // Any open edit refers to the old geometry: drop it uncommitted.
+    if (editing) {
+      editorRef.current?.reset();
+      setEditing(false);
+    }
+    dataModel.shiftAxis(axis, at, delta);
+    validationStore.shiftAxis(axis, at, delta);
+    gridRenderer.shiftAxis(axis, at, delta);
+    selectionManager.resize(dataModel.rows, dataModel.cols);
+    history.clear();
+    drawNow();
+    callbacksRef.current.onStructureChange?.({ type, at, count, rows: dataModel.rows, cols: dataModel.cols });
+  }
+
   useImperativeHandle(
     ref,
     (): SpreadsheetHandle => ({
@@ -1358,6 +1407,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           });
         }
       },
+      insertRows: (at, count = 1) => structure("insertRows", "row", at, count),
+      deleteRows: (at, count = 1) => structure("deleteRows", "row", at, -count),
+      insertCols: (at, count = 1) => structure("insertCols", "col", at, count),
+      deleteCols: (at, count = 1) => structure("deleteCols", "col", at, -count),
       setValidation(range, rule) {
         const normalized = normalizeRange(range);
         validationStore.setValidation(normalized, rule);
