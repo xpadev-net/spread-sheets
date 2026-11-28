@@ -82,3 +82,22 @@ export function revalidateRange(
     }
   }
 }
+
+/**
+ * Writes a value without applying 'reject' rules — used by undo/redo, which
+ * must be able to restore values that the current rules would refuse. The
+ * warning state is still re-evaluated so the cell shows the right marker.
+ */
+export function writeCellValueUnchecked(
+  address: CellAddress,
+  value: CellValue,
+  source: CellChangeSource,
+  ctx: CommitContext,
+): void {
+  const { dataModel, validationStore } = ctx;
+  const oldValue = dataModel.getValue(address.row, address.col);
+  const result = validationStore.evaluate(address, value);
+  dataModel.setValue(address.row, address.col, value);
+  dataModel.setWarning(address.row, address.col, !result.ok, result.message);
+  if (oldValue !== value) ctx.onChange?.({ address, oldValue, newValue: value, source });
+}
