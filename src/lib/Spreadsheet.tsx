@@ -59,6 +59,13 @@ export type SpreadsheetProps = {
    * `onChange` calls. Not fired when nothing changed.
    */
   onChangeBatch?: (events: CellChangeEvent[]) => void;
+  /**
+   * What happens to the edit box when Enter/Tab commits a value a `reject`
+   * rule refuses. "discard" (default) closes it and keeps the old value;
+   * "keep-editing" leaves it open on the cell with the rule's message shown,
+   * so the user can fix the input or press Escape to revert.
+   */
+  rejectBehavior?: "discard" | "keep-editing";
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
   /**
@@ -148,13 +155,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true, rejectBehavior = "discard" } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
   const activeCellId = `${idPrefix}-active-cell`;
   const listboxId = `${idPrefix}-listbox`;
   const tooltipId = `${idPrefix}-warning`;
+  const rejectionId = `${idPrefix}-rejection`;
   const optionId = (index: number) => `${idPrefix}-option-${index}`;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
@@ -244,6 +252,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // Drives dropdown filtering — mirrors the editor's live text without
   // making the (IME-critical, uncontrolled) editor value itself controlled.
   const [filterText, setFilterText] = useState("");
+  // Set while a "keep-editing" reject leaves the editor open on a refused value.
+  const [editRejection, setEditRejection] = useState<{ address: CellAddress; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!editing) setEditRejection(null);
+  }, [editing]);
 
   const commitCtx = useMemo(
     () => ({
@@ -621,6 +635,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const value = editorRef.current?.getValue() ?? "";
     const address = selectionManager.focus;
     commitCells([{ address, value: coerceEditValue(address, value), source: "edit" }]);
+    // A rejected keep-editing draft (or any leftover text) must not leak into
+    // the next cell's edit, since the same textarea catches keystrokes.
+    editorRef.current?.reset();
     setEditing(false);
   }
 
@@ -1358,7 +1375,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             activeDescendantId={activeCellId}
             listboxId={showDropdown ? listboxId : undefined}
             highlightedOptionId={showDropdown && dropdownHighlight >= 0 ? optionId(dropdownHighlight) : undefined}
-            describedById={warningRect && warningMessage ? tooltipId : undefined}
+            describedById={editRejection ? rejectionId : warningRect && warningMessage ? tooltipId : undefined}
             rect={activeCellRect}
             editing={editing}
             overflowMode={gridRenderer.getColumnOverflow(activeCell.col)}
@@ -1373,7 +1390,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onToggleCheckbox={() => toggleCheckbox(selectionManager.focus)}
             onCommit={(value, moveDelta) => {
               const address = selectionManager.focus;
-              commitCells([{ address, value: coerceEditValue(address, value), source: "edit" }]);
+              const coerced = coerceEditValue(address, value);
+              const { rejected } = commitCells([{ address, value: coerced, source: "edit" }]);
+              if (rejected.length > 0 && moveDelta && rejectBehavior === "keep-editing") {
+                setEditRejection({
+                  address,
+                  message: validationStore.evaluate(address, coerced).message ?? "Invalid value",
+                });
+                return false;
+              }
+              setEditRejection(null);
               setEditing(false);
               if (moveDelta) {
                 if (moveDelta.dCol !== 0) {
@@ -1391,6 +1417,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
               editorRef.current?.focusCatcher();
             }}
             onCancel={() => {
+              setEditRejection(null);
               setEditing(false);
               editorRef.current?.focusCatcher();
             }}
@@ -1450,6 +1477,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             />
           )}
           {fillPreviewStyle && <div style={fillPreviewStyle} />}
+          {editing && editRejection && (
+            <WarningTooltip
+              id={rejectionId}
+              role="alert"
+              rect={gridRenderer.cellRect(editRejection.address, scrollLeft, scrollTop)}
+              message={editRejection.message}
+            />
+          )}
           {warningRect && warningMessage && <WarningTooltip id={tooltipId} rect={warningRect} message={warningMessage} />}
           </div>
         </div>
