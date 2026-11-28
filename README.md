@@ -249,12 +249,15 @@ type ValidationErrorEvent = {
   `key` so React remounts it.
 - **`setData()` is a reset, not an edit.** It fires neither `onChange` nor
   `onChangeBatch`, ignores `reject` rules, clears undo/redo history, and
-  re-evaluates warnings. Use `getData()` afterwards if you need to mirror it.
+  re-evaluates warnings (only when `validateOnLoad` is on; otherwise warning
+  markers are just cleared). Use `getData()` afterwards if you need to mirror it.
 - **What counts as a change.** Writing a cell's current value is a no-op: no
   `onChange`, no history entry. Every other write — typing, dropdown, fill,
   paste, delete, and the imperative `setValue`/`setRangeValues` (`source:
   "api"`) — goes through the same validation pipeline and fires `onChange` per
-  cell, then `onChangeBatch` once for the whole operation.
+  cell, then `onChangeBatch` once for the whole operation. Only cells that
+  actually committed are reported: rejected cells are not, and if nothing
+  committed neither callback fires.
 - **Undo/redo.** One user operation (a paste, a fill, a multi-cell delete, a
   `setRangeValues` call) is one undo step. Undo/redo re-fires `onChange` /
   `onChangeBatch` with `source: "undo"` / `"redo"` and **bypasses `reject`
@@ -263,7 +266,8 @@ type ValidationErrorEvent = {
   `cols`.
 - **Rejected writes.** A `reject`-mode rule blocks the write, fires
   `onValidationError`, and records nothing in history. For keyboard edits,
-  `rejectBehavior` chooses whether the editor closes or stays open.
+  `rejectBehavior` chooses whether the editor closes or stays open after an
+  Enter/Tab commit (click-away commits always close it).
 
 ## Interaction reference
 
