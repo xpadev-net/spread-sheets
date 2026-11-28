@@ -47,6 +47,12 @@ export type SpreadsheetProps = {
   onSelectionChange?: (range: CellRange) => void;
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
+  /**
+   * How filling from a single numeric cell behaves: "increment" (default,
+   * +1 per step) or "copy" (repeat the value, like Excel/Sheets). Filling
+   * from 2+ numeric cells always continues their arithmetic series.
+   */
+  fillSingleNumber?: "increment" | "copy";
   /** Fires once when a drag-resize of a column ends, if the width changed. */
   onColumnResize?: (e: { col: number; width: number }) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
@@ -124,7 +130,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
     props;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
@@ -751,7 +757,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   function handleCommitFill(sourceRange: CellRange, destRange: CellRange) {
     if (isComposingRef.current) return;
-    const cells = fillRange(sourceRange, destRange, dataModel);
+    const cells = fillRange(sourceRange, destRange, dataModel, { singleNumber: fillSingleNumber });
     commitCells(cells.map(({ address, value }) => ({ address, value, source: "fill" as const })));
     selectionManager.setRange(
       normalizeRange({

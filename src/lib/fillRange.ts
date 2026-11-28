@@ -1,60 +1,92 @@
 import type { DataModel } from "./DataModel.ts";
-import { type CellAddress, type CellRange, type CellValue, isSingleCell } from "./types.ts";
+import type { CellAddress, CellRange, CellValue } from "./types.ts";
 
 export type FillCell = { address: CellAddress; value: CellValue };
+
+export type FillOptions = {
+  /**
+   * What a single numeric source cell does when filled: "increment" (the
+   * library's historical default, +1 per step) or "copy" (repeat the value,
+   * like Excel/Sheets). Multi-cell numeric sources always continue their
+   * arithmetic series regardless of this setting.
+   */
+  singleNumber?: "increment" | "copy";
+};
+
+const isNum = (v: CellValue): v is number => typeof v === "number" && Number.isFinite(v);
+const clean = (n: number) => Number(n.toPrecision(12));
 
 /**
  * Pure function computing the values to write when dragging the fill handle
  * from `sourceRange` to cover the additional cells in `destRange` (which
- * does not overlap `sourceRange` — it's the newly-covered extension area).
+ * does not overlap `sourceRange` — it's the newly-covered extension area,
+ * and may lie below, above, right or left of the source).
  *
- * This library's own simple autofill rule (not a claim about matching
- * Excel/Google Sheets' pattern-detection autofill), since calculation /
- * series inference is out of scope:
- *   - if the source is exactly one cell holding a finite number, increment
- *     by 1 per step away from the source
- *   - otherwise, tile the source range's values into the destination
+ * Each row/column "line" of the source along the fill axis is filled
+ * independently:
+ *   - two or more numbers forming an arithmetic series (1,2 -> 3,4)
+ *     continue that series, in either direction
+ *   - a single number is incremented by 1 per step or copied, per
+ *     `options.singleNumber` (default "increment")
+ *   - anything else tiles the source values
  */
 export function fillRange(
   sourceRange: CellRange,
   destRange: CellRange,
   dataModel: DataModel,
+  options: FillOptions = {},
 ): FillCell[] {
-  const srcRows = sourceRange.end.row - sourceRange.start.row + 1;
-  const srcCols = sourceRange.end.col - sourceRange.start.col + 1;
+  const singleNumber = options.singleNumber ?? "increment";
   const sourceValues = dataModel.getRangeValues(sourceRange);
-
   const vertical =
     destRange.start.col === sourceRange.start.col && destRange.end.col === sourceRange.end.col;
+  const backward = vertical
+    ? destRange.end.row < sourceRange.start.row
+    : destRange.end.col < sourceRange.start.col;
 
-  const singleNumeric =
-    isSingleCell(sourceRange) &&
-    typeof sourceValues[0][0] === "number" &&
-    Number.isFinite(sourceValues[0][0]);
-  const baseNumber = singleNumeric ? (sourceValues[0][0] as number) : 0;
+  // Source values along the fill axis for the line containing `index` (a
+  // column when filling vertically, a row when filling horizontally).
+  const lineCache = new Map<number, (n: number) => CellValue>();
+  function lineFor(index: number): (j: number) => CellValue {
+    const cached = lineCache.get(index);
+    if (cached) return cached;
+    const line = vertical
+      ? sourceValues.map((row) => row[index - sourceRange.start.col])
+      : sourceValues[index - sourceRange.start.row];
+    const n = line.length;
+    let fn: (j: number) => CellValue;
+    let step: number | null = null;
+    if (line.every(isNum)) {
+      if (n >= 2) {
+        const d = (line[1] as number) - (line[0] as number);
+        const arithmetic = line.every((v, i) => i === 0 || clean((v as number) - (line[i - 1] as number)) === clean(d));
+        if (arithmetic) step = d;
+      } else if (singleNumber === "increment") {
+        step = 1;
+      }
+    }
+    if (step !== null) {
+      const s = step;
+      fn = backward
+        ? (j) => clean((line[0] as number) - j * s)
+        : (j) => clean((line[n - 1] as number) + j * s);
+    } else {
+      // j = distance from the source edge (1 = adjacent cell).
+      fn = backward ? (j) => line[(((n - j) % n) + n) % n] : (j) => line[(j - 1) % n];
+    }
+    lineCache.set(index, fn);
+    return fn;
+  }
 
   const out: FillCell[] = [];
-
   for (let r = destRange.start.row; r <= destRange.end.row; r++) {
     for (let c = destRange.start.col; c <= destRange.end.col; c++) {
-      let value: CellValue;
-      if (singleNumeric) {
-        const step = vertical
-          ? r - sourceRange.end.row
-          : c - sourceRange.end.col;
-        value = baseNumber + step;
-      } else if (vertical) {
-        const srcRowIndex = ((r - sourceRange.start.row) % srcRows + srcRows) % srcRows;
-        const srcColIndex = c - sourceRange.start.col;
-        value = sourceValues[srcRowIndex][srcColIndex];
-      } else {
-        const srcRowIndex = r - sourceRange.start.row;
-        const srcColIndex = ((c - sourceRange.start.col) % srcCols + srcCols) % srcCols;
-        value = sourceValues[srcRowIndex][srcColIndex];
-      }
+      const j = vertical
+        ? backward ? sourceRange.start.row - r : r - sourceRange.end.row
+        : backward ? sourceRange.start.col - c : c - sourceRange.end.col;
+      const value = lineFor(vertical ? c : r)(j);
       out.push({ address: { row: r, col: c }, value });
     }
   }
-
   return out;
 }
