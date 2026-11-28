@@ -231,12 +231,16 @@ function App() {
           [<C key="a">getValue(row, col): CellValue</C>, "Reads a single cell. Throws RangeError if out of bounds."],
           [
             <C key="a">setValue(row, col, value): boolean</C>,
-            "Writes a single cell. Returns false only if a reject-mode rule blocked the write.",
+            "Writes a single cell. Returns false only if a reject-mode rule blocked the write. Throws RangeError if out of bounds.",
+          ],
+          [
+            <C key="a">{"trySetValue(row, col, value): { ok: true } | { ok: false; message: string }"}</C>,
+            "Like setValue, but returns the validation message when a reject-mode rule blocked the write.",
           ],
           [<C key="a">getRangeValues(range): CellValue[][]</C>, "Reads a rectangular range as a 2D array."],
           [
             <C key="a">setRangeValues(range, values)</C>,
-            "Writes a rectangular range; returns { applied, rejected } cell address lists.",
+            "Writes a rectangular range; returns { applied, rejected, rejections } (rejections adds the validation message per rejected cell). Out-of-bounds addresses throw RangeError before anything is written — no partial commit.",
           ],
           [<C key="a">getData(): CellValue[][]</C>, "Snapshot of the entire sheet, always rows × cols."],
           [
