@@ -10,6 +10,11 @@ export type FillHandleProps = {
   selection: CellRange;
   isComposingRef: React.MutableRefObject<boolean>;
   toCellAddress: (clientX: number, clientY: number) => CellAddress | null;
+  /** Edge auto-scroll: `tick` is re-run (with the last pointer position) after each scroll step. */
+  startAutoScroll: (tick: (clientX: number, clientY: number) => void) => void;
+  stopAutoScroll: () => void;
+  /** Mutable last-pointer position read by the auto-scroll loop. */
+  autoScrollPointer: { x: number; y: number };
   onPreview: (destRange: CellRange | null) => void;
   onCommitFill: (sourceRange: CellRange, destRange: CellRange) => void;
 };
@@ -39,7 +44,8 @@ function computeDestRange(selection: CellRange, target: CellAddress): CellRange 
  * even when the pointer leaves the handle's small hit target.
  */
 export function FillHandle(props: FillHandleProps) {
-  const { corner, selection, isComposingRef, toCellAddress, onPreview, onCommitFill } = props;
+  const { corner, selection, isComposingRef, toCellAddress, startAutoScroll, stopAutoScroll, autoScrollPointer, onPreview, onCommitFill } =
+    props;
   const draggingRef = useRef(false);
   const lastDestRef = useRef<CellRange | null>(null);
 
@@ -49,20 +55,30 @@ export function FillHandle(props: FillHandleProps) {
     e.currentTarget.setPointerCapture(e.pointerId);
     draggingRef.current = true;
     lastDestRef.current = null;
+    autoScrollPointer.x = e.clientX;
+    autoScrollPointer.y = e.clientY;
+    startAutoScroll(updatePreview);
   }
 
-  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!draggingRef.current) return;
-    const target = toCellAddress(e.clientX, e.clientY);
+  function updatePreview(clientX: number, clientY: number) {
+    const target = toCellAddress(clientX, clientY);
     if (!target) return;
     const dest = computeDestRange(selection, target);
     lastDestRef.current = dest;
     onPreview(dest);
   }
 
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!draggingRef.current) return;
+    autoScrollPointer.x = e.clientX;
+    autoScrollPointer.y = e.clientY;
+    updatePreview(e.clientX, e.clientY);
+  }
+
   function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
     if (!draggingRef.current) return;
     draggingRef.current = false;
+    stopAutoScroll();
     e.currentTarget.releasePointerCapture(e.pointerId);
     const dest = lastDestRef.current;
     lastDestRef.current = null;

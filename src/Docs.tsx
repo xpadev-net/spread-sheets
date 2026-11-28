@@ -235,6 +235,7 @@ function App() {
           [<C key="a">getValidation(row, col)</C>, "Reads the active rule for a cell."],
           [<C key="a">getSelection(): CellRange</C>, "Reads the current selection."],
           [<C key="a">setSelection(range)</C>, "Sets the current selection."],
+          [<C key="a2">scrollToCell(row, col)</C>, "Scrolls the minimum amount to bring the cell fully into view."],
           [
             <C key="a">getColumnWidth / setColumnWidth</C>,
             "Reads/sets a column's width in pixels. setColumnWidth pins the column like a manual drag-resize.",

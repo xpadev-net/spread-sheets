@@ -99,6 +99,7 @@ validation pipeline as user edits — an imperative `setValue` on a cell with a
 | `getValidation(row, col): ValidationRule \| null` | Reads the active rule for a cell. |
 | `getSelection(): CellRange` | Reads the current selection. |
 | `setSelection(range)` | Sets the current selection. |
+| `scrollToCell(row, col)` | Scrolls the minimum amount to bring the cell fully into view. |
 | `getColumnWidth(col): number` / `setColumnWidth(col, width)` | Reads/sets a column's width in pixels. `setColumnWidth` pins the column the same way a manual drag-resize does. |
 | `getRowHeight(row): number` / `setRowHeight(row, height)` | Reads/sets a row's height in pixels. `setRowHeight` pins the row against the automatic wrap-height growth described below. |
 | `getColumnOverflow(col): TextOverflowMode` / `setColumnOverflow(col, mode)` | Reads/sets a column's text overflow behavior at runtime. |

@@ -61,6 +61,8 @@ export type SpreadsheetHandle = {
   getValidation: (row: number, col: number) => ValidationRule | null;
   getSelection: () => CellRange;
   setSelection: (range: CellRange) => void;
+  /** Scrolls the minimum amount needed to bring the cell fully into view. */
+  scrollToCell: (row: number, col: number) => void;
   getColumnWidth: (col: number) => number;
   setColumnWidth: (col: number, width: number) => void;
   getRowHeight: (row: number) => number;
@@ -68,6 +70,17 @@ export type SpreadsheetHandle = {
   getColumnOverflow: (col: number) => TextOverflowMode;
   setColumnOverflow: (col: number, mode: TextOverflowMode) => void;
 };
+
+/** Auto-scroll speed (px/frame) grows with how far the pointer is past the edge, up to this cap. */
+const AUTO_SCROLL_MAX_SPEED = 30;
+/** Pixels past the viewport edge at which auto-scroll reaches full speed. */
+const AUTO_SCROLL_RAMP = 100;
+
+/** Signed scroll speed for a pointer that is `overshoot` px beyond an edge (negative = before the start edge). */
+function autoScrollSpeed(overshoot: number): number {
+  const t = Math.min(1, Math.abs(overshoot) / AUTO_SCROLL_RAMP);
+  return Math.sign(overshoot) * Math.max(2, t * AUTO_SCROLL_MAX_SPEED);
+}
 
 /** TSV is the lingua franca for spreadsheet clipboard interop (Excel/Sheets both read/write it). */
 function toTSV(values: CellValue[][]): string {
@@ -151,6 +164,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // doesn't reset the arrow/Tab-navigated highlight back to -1 — only an
   // actual user keystroke should do that.
   const preserveDropdownHighlightRef = useRef(false);
+
+  // Edge auto-scroll while dragging (cell/header selection or fill handle).
+  const autoScrollRef = useRef<{
+    raf: number | null;
+    x: number;
+    y: number;
+    tick: ((clientX: number, clientY: number) => void) | null;
+  }>({ raf: null, x: 0, y: 0, tick: null });
 
   const [, bumpVersion] = useReducer((n: number) => n + 1, 0);
   const [editing, setEditing] = useState(false);
@@ -240,9 +261,88 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     });
   }, [drawNow]);
 
+  /** Minimal scroll so the cell is fully inside the area not covered by the headers. */
+  const scrollToCell = useCallback(
+    (row: number, col: number) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const viewW = container.clientWidth - HEADER_WIDTH;
+      const viewH = container.clientHeight - HEADER_HEIGHT;
+      if (viewW <= 0 || viewH <= 0) return;
+      const left = gridRenderer.getColX(col);
+      const right = left + gridRenderer.getColWidth(col);
+      const top = gridRenderer.getRowY(row);
+      const bottom = top + gridRenderer.getRowHeight(row);
+      let { left: sl, top: st } = scrollRef.current;
+      if (left < sl) sl = left;
+      else if (right > sl + viewW) sl = Math.max(0, right - viewW);
+      if (top < st) st = top;
+      else if (bottom > st + viewH) st = Math.max(0, bottom - viewH);
+      if (sl === scrollRef.current.left && st === scrollRef.current.top) return;
+      container.scrollLeft = sl;
+      container.scrollTop = st;
+      // Sync immediately (the scroll event fires later) so the redraw and
+      // the overlay positions below use the new offsets.
+      scrollRef.current = { left: container.scrollLeft, top: container.scrollTop };
+    },
+    [gridRenderer],
+  );
+
+  const stopAutoScroll = useCallback(() => {
+    const a = autoScrollRef.current;
+    if (a.raf != null) cancelAnimationFrame(a.raf);
+    a.raf = null;
+    a.tick = null;
+  }, []);
+
+  /**
+   * While a drag is active, scrolls the viewport whenever the pointer is
+   * outside the cell area (past the headers/edges), then calls `tick` so the
+   * caller can re-evaluate what is under the pointer.
+   */
+  const startAutoScroll = useCallback(
+    (tick: (clientX: number, clientY: number) => void) => {
+      const a = autoScrollRef.current;
+      a.tick = tick;
+      if (a.raf != null) return;
+      const frame = () => {
+        const container = containerRef.current;
+        const canvas = canvasRef.current;
+        if (!a.tick || !container || !canvas) {
+          a.raf = null;
+          return;
+        }
+        const bounds = canvas.getBoundingClientRect();
+        const x = a.x - bounds.left;
+        const y = a.y - bounds.top;
+        let dx = 0;
+        let dy = 0;
+        if (x < HEADER_WIDTH) dx = autoScrollSpeed(x - HEADER_WIDTH);
+        else if (x > container.clientWidth) dx = autoScrollSpeed(x - container.clientWidth);
+        if (y < HEADER_HEIGHT) dy = autoScrollSpeed(y - HEADER_HEIGHT);
+        else if (y > container.clientHeight) dy = autoScrollSpeed(y - container.clientHeight);
+        if (dx !== 0 || dy !== 0) {
+          container.scrollLeft += dx;
+          container.scrollTop += dy;
+          scrollRef.current = { left: container.scrollLeft, top: container.scrollTop };
+          a.tick(a.x, a.y);
+          requestRedraw();
+        }
+        a.raf = requestAnimationFrame(frame);
+      };
+      a.raf = requestAnimationFrame(frame);
+    },
+    [requestRedraw],
+  );
+
   useEffect(() => {
     const offData = dataModel.onChange(() => requestRedraw());
     const offSel = selectionManager.onChange((range) => {
+      // Follow the active cell — except during a header drag, where the
+      // focus is the far corner of a whole-column/row selection.
+      if (!(dragSelectingRef.current && dragModeRef.current !== "cell")) {
+        scrollToCell(selectionManager.focus.row, selectionManager.focus.col);
+      }
       requestRedraw();
       onSelectionChange?.(range);
     });
@@ -250,7 +350,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       offData();
       offSel();
     };
-  }, [dataModel, selectionManager, requestRedraw, onSelectionChange]);
+  }, [dataModel, selectionManager, requestRedraw, scrollToCell, onSelectionChange]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -386,6 +486,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       canvasRef.current?.setPointerCapture(e.pointerId);
       dragSelectingRef.current = true;
       dragModeRef.current = headerHit.type;
+      autoScrollRef.current.x = e.clientX;
+      autoScrollRef.current.y = e.clientY;
+      startAutoScroll(updateDragSelection);
       if (headerHit.type === "col") {
         const anchorCol = e.shiftKey ? selectionManager.anchor.col : headerHit.index;
         selectionManager.setRange({
@@ -411,11 +514,43 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     canvasRef.current?.setPointerCapture(e.pointerId);
     dragSelectingRef.current = true;
     dragModeRef.current = "cell";
+    autoScrollRef.current.x = e.clientX;
+    autoScrollRef.current.y = e.clientY;
+    startAutoScroll(updateDragSelection);
     selectionManager.moveTo(address, e.shiftKey);
     if (!e.shiftKey && validationStore.getValidation(address.row, address.col)?.type === "checkbox") {
       toggleCheckbox(address);
     }
     editorRef.current?.focusCatcher();
+  }
+
+  function updateDragSelection(clientX: number, clientY: number) {
+    if (isComposingRef.current) return;
+    const local = toCanvasLocal(clientX, clientY);
+    if (!local) return;
+    if (dragModeRef.current === "col") {
+      const col = gridRenderer.columnAtCanvasX(local.x, scrollRef.current.left);
+      selectionManager.setRange({
+        start: { row: 0, col: selectionManager.anchor.col },
+        end: { row: dataModel.rows - 1, col },
+      });
+    } else if (dragModeRef.current === "row") {
+      const row = gridRenderer.rowAtCanvasY(local.y, scrollRef.current.top);
+      selectionManager.setRange({
+        start: { row: selectionManager.anchor.row, col: 0 },
+        end: { row, col: dataModel.cols - 1 },
+      });
+    } else {
+      // Clamped lookup (not hitTest) so a pointer dragged over a header or
+      // past the sheet edge still extends the selection.
+      selectionManager.moveTo(
+        {
+          row: gridRenderer.rowAtCanvasY(local.y, scrollRef.current.top),
+          col: gridRenderer.columnAtCanvasX(local.x, scrollRef.current.left),
+        },
+        true,
+      );
+    }
   }
 
   function handleCanvasPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -431,28 +566,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
 
     if (dragSelectingRef.current) {
-      if (isComposingRef.current) return;
-      const local = toCanvasLocal(e.clientX, e.clientY);
-      if (!local) return;
-      if (dragModeRef.current === "col") {
-        const col = gridRenderer.columnAtCanvasX(local.x, scrollRef.current.left);
-        selectionManager.setRange({
-          start: { row: 0, col: selectionManager.anchor.col },
-          end: { row: dataModel.rows - 1, col },
-        });
-        return;
-      }
-      if (dragModeRef.current === "row") {
-        const row = gridRenderer.rowAtCanvasY(local.y, scrollRef.current.top);
-        selectionManager.setRange({
-          start: { row: selectionManager.anchor.row, col: 0 },
-          end: { row, col: dataModel.cols - 1 },
-        });
-        return;
-      }
-      const address = toCellAddress(e.clientX, e.clientY);
-      if (!address) return;
-      selectionManager.moveTo(address, true);
+      autoScrollRef.current.x = e.clientX;
+      autoScrollRef.current.y = e.clientY;
+      updateDragSelection(e.clientX, e.clientY);
       return;
     }
 
@@ -484,6 +600,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       return;
     }
     dragSelectingRef.current = false;
+    stopAutoScroll();
     canvasRef.current?.releasePointerCapture(e.pointerId);
   }
 
@@ -713,6 +830,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       setSelection(range) {
         selectionManager.setRange(range);
       },
+      scrollToCell(row, col) {
+        scrollToCell(
+          Math.max(0, Math.min(dataModel.rows - 1, row)),
+          Math.max(0, Math.min(dataModel.cols - 1, col)),
+        );
+        requestRedraw();
+      },
       getColumnWidth(col) {
         return gridRenderer.getColWidth(col);
       },
@@ -735,7 +859,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         requestRedraw();
       },
     }),
-    [dataModel, validationStore, selectionManager, gridRenderer, commitCtx, requestRedraw],
+    [dataModel, validationStore, selectionManager, gridRenderer, commitCtx, requestRedraw, scrollToCell],
   );
 
   const selection = selectionManager.getRange();
@@ -880,6 +1004,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
               selection={selection}
               isComposingRef={isComposingRef}
               toCellAddress={toCellAddress}
+              startAutoScroll={startAutoScroll}
+              stopAutoScroll={stopAutoScroll}
+              autoScrollPointer={autoScrollRef.current}
               onPreview={setFillPreview}
               onCommitFill={handleCommitFill}
             />
