@@ -45,6 +45,8 @@ export type SpreadsheetProps = {
   onChange?: (e: CellChangeEvent) => void;
   onValidationError?: (e: ValidationErrorEvent) => void;
   onSelectionChange?: (range: CellRange) => void;
+  /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
+  autoFocus?: boolean;
 };
 
 export type SpreadsheetHandle = {
@@ -95,12 +97,23 @@ function splitMultiSelectInput(text: string): { confirmed: string[]; currentToke
   return { confirmed, currentToken };
 }
 
+function sameColumns(a?: ColumnDef[], b?: ColumnDef[]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((x, i) => x.width === b[i].width && x.overflow === b[i].overflow && x.header === b[i].header);
+}
+
 export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(function Spreadsheet(
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, autoFocus = true } =
     props;
+
+  // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
+  // and the imperative handle stable by always calling through the ref.
+  const callbacksRef = useRef({ onChange, onValidationError, onSelectionChange });
+  callbacksRef.current = { onChange, onValidationError, onSelectionChange };
 
   const dataModelRef = useRef<DataModel | null>(null);
   if (!dataModelRef.current) dataModelRef.current = new DataModel(rows, cols, initialData);
@@ -171,10 +184,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     () => ({
       dataModel,
       validationStore,
-      onChange: (e: CellChangeEvent) => onChange?.(e),
-      onValidationError: (e: ValidationErrorEvent) => onValidationError?.(e),
+      onChange: (e: CellChangeEvent) => callbacksRef.current.onChange?.(e),
+      onValidationError: (e: ValidationErrorEvent) => callbacksRef.current.onValidationError?.(e),
     }),
-    [dataModel, validationStore, onChange, onValidationError],
+    [dataModel, validationStore],
   );
 
   /**
@@ -258,13 +271,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const offData = dataModel.onChange(() => requestRedraw());
     const offSel = selectionManager.onChange((range) => {
       requestRedraw();
-      onSelectionChange?.(range);
+      callbacksRef.current.onSelectionChange?.(range);
     });
     return () => {
       offData();
       offSel();
     };
-  }, [dataModel, selectionManager, requestRedraw, onSelectionChange]);
+  }, [dataModel, selectionManager, requestRedraw]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -301,8 +314,37 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }, [requestRedraw]);
 
   useEffect(() => {
-    editorRef.current?.focusCatcher();
+    if (autoFocus) editorRef.current?.focusCatcher();
+    // Mount-only on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Follow rows/cols/columns changes. Layout effect so the next paint already
+  // uses the new geometry. Skipped on mount (the constructors just read them).
+  const appliedGeometryRef = useRef({ rows, cols, columns });
+  useLayoutEffect(() => {
+    const prev = appliedGeometryRef.current;
+    if (prev.rows === rows && prev.cols === cols && sameColumns(prev.columns, columns)) return;
+    appliedGeometryRef.current = { rows, cols, columns };
+    if (prev.rows !== rows || prev.cols !== cols) {
+      dataModel.resize(rows, cols);
+      selectionManager.resize(rows, cols);
+      history.clear();
+    }
+    gridRenderer.reconfigure(columns);
+    drawNow();
+  }, [rows, cols, columns, dataModel, selectionManager, gridRenderer, history, drawNow]);
+
+  // Follow `validations` changes (by reference — memoize it). Replaces all
+  // rules, including ones added at runtime via setValidation.
+  const appliedValidationsRef = useRef(validations);
+  useLayoutEffect(() => {
+    if (appliedValidationsRef.current === validations) return;
+    appliedValidationsRef.current = validations;
+    validationStore.clear();
+    for (const v of validations ?? []) validationStore.setValidation(v.range, v.rule);
+    drawNow();
+  }, [validations, validationStore, drawNow]);
 
   const toCanvasLocal = useCallback((clientX: number, clientY: number): { x: number; y: number } | null => {
     const canvas = canvasRef.current;
