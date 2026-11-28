@@ -16,7 +16,7 @@ import { ValidationStore } from "./ValidationStore.ts";
 import { SelectionManager } from "./SelectionManager.ts";
 import { resolveTheme } from "./theme.ts";
 import { GridRenderer, columnLabel, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
-import { commitCellValue, writeCellValueUnchecked } from "./commitCellValue.ts";
+import { commitCellValue, revalidateRange, writeCellValueUnchecked } from "./commitCellValue.ts";
 import { coerceValue } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
@@ -159,6 +159,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       for (const v of validations) store.setValidation(v.range, v.rule);
     }
     validationStoreRef.current = store;
+    revalidateRange(dataModel, store, {
+      start: { row: 0, col: 0 },
+      end: { row: rows - 1, col: cols - 1 },
+    });
   }
   const validationStore = validationStoreRef.current;
 
@@ -519,8 +523,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     appliedValidationsRef.current = validations;
     validationStore.clear();
     for (const v of validations ?? []) validationStore.setValidation(v.range, v.rule);
+    revalidateRange(dataModel, validationStore, {
+      start: { row: 0, col: 0 },
+      end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+    });
     drawNow();
-  }, [validations, validationStore, drawNow]);
+  }, [validations, dataModel, validationStore, drawNow]);
 
   const toCanvasLocal = useCallback((clientX: number, clientY: number): { x: number; y: number } | null => {
     const canvas = canvasRef.current;
@@ -1120,7 +1128,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         }
       },
       setValidation(range, rule) {
-        validationStore.setValidation(normalizeRange(range), rule);
+        const normalized = normalizeRange(range);
+        validationStore.setValidation(normalized, rule);
+        revalidateRange(dataModel, validationStore, normalized);
         requestRedraw();
       },
       getValidation(row, col) {

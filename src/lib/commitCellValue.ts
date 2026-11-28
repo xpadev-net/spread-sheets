@@ -1,6 +1,6 @@
 import type { DataModel } from "./DataModel.ts";
 import type { ValidationStore } from "./ValidationStore.ts";
-import type { CellAddress, CellChangeSource, CellValue } from "./types.ts";
+import type { CellAddress, CellChangeSource, CellRange, CellValue } from "./types.ts";
 
 export type CommitContext = {
   dataModel: DataModel;
@@ -59,6 +59,28 @@ export function commitCellValue(
   dataModel.setWarning(address.row, address.col, false);
   ctx.onChange?.({ address, oldValue, newValue: value, source });
   return true;
+}
+
+/**
+ * Re-evaluates existing values in `range` against the current rules and
+ * syncs the warning markers. Values are never changed or rejected here,
+ * so invalid existing values are flagged regardless of the rule's mode.
+ */
+export function revalidateRange(
+  dataModel: DataModel,
+  validationStore: ValidationStore,
+  range: CellRange,
+): void {
+  for (let r = range.start.row; r <= range.end.row; r++) {
+    for (let c = range.start.col; c <= range.end.col; c++) {
+      const result = validationStore.evaluate({ row: r, col: c }, dataModel.getValue(r, c));
+      if (result.ok) {
+        if (dataModel.hasWarning(r, c)) dataModel.setWarning(r, c, false);
+      } else {
+        dataModel.setWarning(r, c, true, result.message ?? "Invalid value");
+      }
+    }
+  }
 }
 
 /**
