@@ -273,6 +273,10 @@ function App() {
         pipeline as user edits — an imperative <C>setValue</C> on a cell with a <C>reject</C>-mode
         rule can fail exactly like a rejected keystroke would.
       </p>
+      <p style={styles.p}>
+        Methods taking a row or column index (<C>getColumnWidth</C>, <C>setRowHidden</C>, …) throw{" "}
+        <C>RangeError</C> for non-integer or out-of-bounds indices, like <C>getValue</C>.
+      </p>
       <Table
         head={["Method", "Description"]}
         rows={[
