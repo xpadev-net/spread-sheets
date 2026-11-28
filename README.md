@@ -55,7 +55,12 @@ function App() {
         validations={[
           {
             range: { start: { row: 0, col: 2 }, end: { row: 99, col: 2 } },
-            rule: { type: "list", values: ["Apple", "Banana", "Cherry"], strict: true, mode: "warn" },
+            rule: {
+              type: "list",
+              values: ["Apple", "Banana", "Cherry"],
+              strict: true,
+              mode: "warn",
+            },
           },
         ]}
         onChange={(e) => console.log("cell changed", e)}
@@ -70,23 +75,23 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 
 ## `<Spreadsheet>` props
 
-| Prop | Type | Description |
-| --- | --- | --- |
-| `rows` | `number` | Row count. Changing it resizes the sheet in place: cells beyond the new size are dropped, the selection is clamped, and undo history is cleared. |
-| `cols` | `number` | Column count. Same behaviour as `rows`. |
-| `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when its `width`/`overflow`/`header` values change (inline literals are fine); this resets runtime column resizes. |
-| `validateOnLoad?` | `boolean` | Default `true`. Flags existing values that violate the validation rules (warning marker only; values are never changed) at mount and after `setData()`. `setValidation()` always re-evaluates its range. |
-| `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`. |
-| `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime. |
-| `onChange?` | `(e: CellChangeEvent) => void` | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)). |
-| `onChangeBatch?` | `(events: CellChangeEvent[]) => void` | Fires once per operation (paste, fill, delete, `setRangeValues`, undo/redo, …) with every cell change it committed, after the per-cell `onChange` calls. Not fired when nothing changed. Use it to persist a 10,000-cell paste in one call. |
-| `onValidationError?` | `(e: ValidationErrorEvent) => void` | Fires when a written value fails its cell's validation rule — including `warn`-mode failures, which still commit. |
-| `onSelectionChange?` | `(range: CellRange) => void` | Fires whenever the selected range changes. |
-| `rejectBehavior?` | `"discard" \| "keep-editing"` | What Enter/Tab does with a value a `reject`-mode rule refuses. `"discard"` (default) closes the editor and keeps the old value. `"keep-editing"` leaves the editor open on the cell with the rule's message shown, so the user can fix it or press Escape to revert. Blur/click-away commits still discard. While a list dropdown has matching options, Tab highlights an option instead of committing. |
-| `autoFocus?` | `boolean` | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs. |
-| `onColumnResize?` | `(e: { col: number; width: number }) => void` | Fires once when a drag-resize of a column ends, if the width changed. Not fired for `setColumnWidth`. |
-| `onRowResize?` | `(e: { row: number; height: number }) => void` | Fires once when a drag-resize of a row ends, if the height changed. Not fired for `setRowHeight`. |
-| `onContextMenu?` | `(e: { address: CellAddress \| null; clientX: number; clientY: number; pointerType: string }) => void` | Fires on right-click or a touch long-press released without dragging, so you can show your own menu. The clicked cell is selected first unless it is already inside the selection. When provided, the native context menu is suppressed over the grid. |
+| Prop                 | Type                                                                                                   | Description                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rows`               | `number`                                                                                               | Row count. Changing it resizes the sheet in place: cells beyond the new size are dropped, the selection is clamped, and undo history is cleared.                                                                                                                                                                                                                                                        |
+| `cols`               | `number`                                                                                               | Column count. Same behaviour as `rows`.                                                                                                                                                                                                                                                                                                                                                                 |
+| `columns?`           | `ColumnDef[]`                                                                                          | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when its `width`/`overflow`/`header` values change (inline literals are fine); this resets runtime column resizes.                                                                                                                                                                                                      |
+| `validateOnLoad?`    | `boolean`                                                                                              | Default `true`. Flags existing values that violate the validation rules (warning marker only; values are never changed) at mount and after `setData()`. `setValidation()` always re-evaluates its range.                                                                                                                                                                                                |
+| `initialData?`       | `CellValue[][]`                                                                                        | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`.                                                                                                                                                                                                                                                   |
+| `validations?`       | `{ range: CellRange; rule: ValidationRule }[]`                                                         | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime.                                                                                                                                                                                     |
+| `onChange?`          | `(e: CellChangeEvent) => void`                                                                         | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)).                                                                                                                                                                                                                                                                                                       |
+| `onChangeBatch?`     | `(events: CellChangeEvent[]) => void`                                                                  | Fires once per operation (paste, fill, delete, `setRangeValues`, undo/redo, …) with every cell change it committed, after the per-cell `onChange` calls. Not fired when nothing changed. Use it to persist a 10,000-cell paste in one call.                                                                                                                                                             |
+| `onValidationError?` | `(e: ValidationErrorEvent) => void`                                                                    | Fires when a written value fails its cell's validation rule — including `warn`-mode failures, which still commit.                                                                                                                                                                                                                                                                                       |
+| `onSelectionChange?` | `(range: CellRange) => void`                                                                           | Fires whenever the selected range changes.                                                                                                                                                                                                                                                                                                                                                              |
+| `rejectBehavior?`    | `"discard" \| "keep-editing"`                                                                          | What Enter/Tab does with a value a `reject`-mode rule refuses. `"discard"` (default) closes the editor and keeps the old value. `"keep-editing"` leaves the editor open on the cell with the rule's message shown, so the user can fix it or press Escape to revert. Blur/click-away commits still discard. While a list dropdown has matching options, Tab highlights an option instead of committing. |
+| `autoFocus?`         | `boolean`                                                                                              | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs.                                                                                                                                                                                                                                                                                                        |
+| `onColumnResize?`    | `(e: { col: number; width: number }) => void`                                                          | Fires once when a drag-resize of a column ends, if the width changed. Not fired for `setColumnWidth`.                                                                                                                                                                                                                                                                                                   |
+| `onRowResize?`       | `(e: { row: number; height: number }) => void`                                                         | Fires once when a drag-resize of a row ends, if the height changed. Not fired for `setRowHeight`.                                                                                                                                                                                                                                                                                                       |
+| `onContextMenu?`     | `(e: { address: CellAddress \| null; clientX: number; clientY: number; pointerType: string }) => void` | Fires on right-click or a touch long-press released without dragging, so you can show your own menu. The clicked cell is selected first unless it is already inside the selection. When provided, the native context menu is suppressed over the grid.                                                                                                                                                  |
 
 Callbacks may be inline functions; the latest one is always used without re-subscribing.
 
@@ -96,23 +101,23 @@ Obtained via `ref`. Every value-mutating method funnels through the same
 validation pipeline as user edits — an imperative `setValue` on a cell with a
 `reject`-mode rule can fail exactly like a rejected keystroke would.
 
-| Method | Description |
-| --- | --- |
-| `getValue(row, col): CellValue` | Reads a single cell. Throws `RangeError` if out of bounds. |
-| `setValue(row, col, value): boolean` | Writes a single cell. Returns `false` only if a `reject`-mode rule blocked the write. Throws `RangeError` if out of bounds. |
-| `trySetValue(row, col, value): { ok: true } \| { ok: false; message: string }` | Like `setValue`, but returns the validation message when a `reject`-mode rule blocked the write. |
-| `getRangeValues(range): CellValue[][]` | Reads a rectangular range as a 2D array. |
+| Method                                                                                                                                        | Description                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getValue(row, col): CellValue`                                                                                                               | Reads a single cell. Throws `RangeError` if out of bounds.                                                                                                                                                                                        |
+| `setValue(row, col, value): boolean`                                                                                                          | Writes a single cell. Returns `false` only if a `reject`-mode rule blocked the write. Throws `RangeError` if out of bounds.                                                                                                                       |
+| `trySetValue(row, col, value): { ok: true } \| { ok: false; message: string }`                                                                | Like `setValue`, but returns the validation message when a `reject`-mode rule blocked the write.                                                                                                                                                  |
+| `getRangeValues(range): CellValue[][]`                                                                                                        | Reads a rectangular range as a 2D array.                                                                                                                                                                                                          |
 | `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[]; rejections: { address: CellAddress; message: string }[] }` | Writes a rectangular range; reports which cells were written vs. rejected (`rejections` adds the validation message per rejected cell). Out-of-bounds addresses throw `RangeError` **before anything is written**, so there is no partial commit. |
-| `getData(): CellValue[][]` | Snapshot of the entire sheet, always `rows` × `cols`. |
-| `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings. |
-| `setValidation(range, rule \| null)` | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins. |
-| `getValidation(row, col): ValidationRule \| null` | Reads the active rule for a cell. |
-| `getSelection(): CellRange` | Reads the current selection. |
-| `setSelection(range)` | Sets the current selection. |
-| `scrollToCell(row, col)` | Scrolls the minimum amount to bring the cell fully into view. |
-| `getColumnWidth(col): number` / `setColumnWidth(col, width)` | Reads/sets a column's width in pixels. `setColumnWidth` pins the column the same way a manual drag-resize does. |
-| `getRowHeight(row): number` / `setRowHeight(row, height)` | Reads/sets a row's height in pixels. `setRowHeight` pins the row against the automatic wrap-height growth described below. |
-| `getColumnOverflow(col): TextOverflowMode` / `setColumnOverflow(col, mode)` | Reads/sets a column's text overflow behavior at runtime. |
+| `getData(): CellValue[][]`                                                                                                                    | Snapshot of the entire sheet, always `rows` × `cols`.                                                                                                                                                                                             |
+| `setData(data)`                                                                                                                               | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings.  |
+| `setValidation(range, rule \| null)`                                                                                                          | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins.                                                                                                       |
+| `getValidation(row, col): ValidationRule \| null`                                                                                             | Reads the active rule for a cell.                                                                                                                                                                                                                 |
+| `getSelection(): CellRange`                                                                                                                   | Reads the current selection.                                                                                                                                                                                                                      |
+| `setSelection(range)`                                                                                                                         | Sets the current selection.                                                                                                                                                                                                                       |
+| `scrollToCell(row, col)`                                                                                                                      | Scrolls the minimum amount to bring the cell fully into view.                                                                                                                                                                                     |
+| `getColumnWidth(col): number` / `setColumnWidth(col, width)`                                                                                  | Reads/sets a column's width in pixels. `setColumnWidth` pins the column the same way a manual drag-resize does.                                                                                                                                   |
+| `getRowHeight(row): number` / `setRowHeight(row, height)`                                                                                     | Reads/sets a row's height in pixels. `setRowHeight` pins the row against the automatic wrap-height growth described below.                                                                                                                        |
+| `getColumnOverflow(col): TextOverflowMode` / `setColumnOverflow(col, mode)`                                                                   | Reads/sets a column's text overflow behavior at runtime.                                                                                                                                                                                          |
 
 ## Types
 
@@ -133,8 +138,8 @@ type CellRange = { start: CellAddress; end: CellAddress }; // inclusive
 
 ```ts
 type ColumnDef = {
-  width?: number;              // pixels; default 100
-  header?: string;             // shown instead of the A/B/C… label; truncated with an ellipsis if it overflows
+  width?: number; // pixels; default 100
+  header?: string; // shown instead of the A/B/C… label; truncated with an ellipsis if it overflows
   overflow?: "ellipsis" | "wrap"; // default "ellipsis"
 };
 ```
@@ -150,7 +155,7 @@ type TextOverflowMode = "ellipsis" | "wrap";
 ```
 
 - **`ellipsis`** (default): text wider than the column is truncated with `…`.
-  While editing, the edit box grows *horizontally* to show the full value
+  While editing, the edit box grows _horizontally_ to show the full value
   (overlapping later columns), independent of the column's own width.
 - **`wrap`**: text wraps within the column's width across multiple lines.
   Wrapping is **character-based**, not word-based — this is deliberate so
@@ -167,7 +172,7 @@ A discriminated union on `type`. Every variant accepts an optional
 
 - **`"reject"`**: an invalid value is not written; the cell keeps its
   previous value.
-- **`"warn"`**: an invalid value *is* written, and the cell shows a small red
+- **`"warn"`**: an invalid value _is_ written, and the cell shows a small red
   warning indicator. Hovering the cell, or selecting it (when not being
   edited), shows the validation message in a tooltip.
 
@@ -255,7 +260,7 @@ type ValidationErrorEvent = {
 - **What counts as a change.** Writing a cell's current value is a no-op: no
   `onChange`, no history entry. Every other write — typing, dropdown, fill,
   paste, delete, and the imperative `setValue`/`setRangeValues` (`source:
-  "api"`) — goes through the same validation pipeline and fires `onChange` per
+"api"`) — goes through the same validation pipeline and fires `onChange` per
   cell, then `onChangeBatch` once for the whole operation. Only cells that
   actually committed are reported: rejected cells are not, and if nothing
   committed neither callback fires.
@@ -272,22 +277,22 @@ type ValidationErrorEvent = {
 
 ## Interaction reference
 
-| Action | Behavior |
-| --- | --- |
-| Click a cell | Selects it. |
-| Click + drag | Selects a rectangular range. |
-| Shift + click / Shift + Arrow | Extends the selection. |
-| Click a column header | Selects the entire column. |
-| Click a row header | Selects the entire row. |
-| Drag across column/row headers | Extends a multi-column/row selection. |
-| Drag a column/row header's edge | Resizes that column/row (pins it against wrap-mode auto-height, for rows). |
-| Double-click a cell / `Enter` / `F2` | Opens the cell for editing with its existing value pre-filled. |
-| Type directly on a selected cell | Opens the cell for editing, replacing its value — IME composition (e.g. Japanese, Chinese, Korean input) is fully supported here, including mid-composition edge cases like the box losing focus. |
-| `Enter` / `Tab` (editing) | Commits and moves to the next row/column (`Shift` reverses direction). |
-| `Escape` (editing) | Discards the edit. |
-| `Delete` / `Backspace` (not editing) | Clears every cell in the current selection. |
-| Cmd/Ctrl + `C` | Copies the selection (also mirrors to the OS clipboard as TSV, best-effort). |
-| Cmd/Ctrl + `V` | Pastes into the selection. Prefers an HTML `<table>` clipboard flavor (what copying from the actual Google Sheets web page produces) over plain text; plain text falls back to comma/tab-delimited parsing. |
+| Action                                                       | Behavior                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Click a cell                                                 | Selects it.                                                                                                                                                                                                                                                                    |
+| Click + drag                                                 | Selects a rectangular range.                                                                                                                                                                                                                                                   |
+| Shift + click / Shift + Arrow                                | Extends the selection.                                                                                                                                                                                                                                                         |
+| Click a column header                                        | Selects the entire column.                                                                                                                                                                                                                                                     |
+| Click a row header                                           | Selects the entire row.                                                                                                                                                                                                                                                        |
+| Drag across column/row headers                               | Extends a multi-column/row selection.                                                                                                                                                                                                                                          |
+| Drag a column/row header's edge                              | Resizes that column/row (pins it against wrap-mode auto-height, for rows).                                                                                                                                                                                                     |
+| Double-click a cell / `Enter` / `F2`                         | Opens the cell for editing with its existing value pre-filled.                                                                                                                                                                                                                 |
+| Type directly on a selected cell                             | Opens the cell for editing, replacing its value — IME composition (e.g. Japanese, Chinese, Korean input) is fully supported here, including mid-composition edge cases like the box losing focus.                                                                              |
+| `Enter` / `Tab` (editing)                                    | Commits and moves to the next row/column (`Shift` reverses direction).                                                                                                                                                                                                         |
+| `Escape` (editing)                                           | Discards the edit.                                                                                                                                                                                                                                                             |
+| `Delete` / `Backspace` (not editing)                         | Clears every cell in the current selection.                                                                                                                                                                                                                                    |
+| Cmd/Ctrl + `C`                                               | Copies the selection (also mirrors to the OS clipboard as TSV, best-effort).                                                                                                                                                                                                   |
+| Cmd/Ctrl + `V`                                               | Pastes into the selection. Prefers an HTML `<table>` clipboard flavor (what copying from the actual Google Sheets web page produces) over plain text; plain text falls back to comma/tab-delimited parsing.                                                                    |
 | Drag the small handle at the selection's bottom-right corner | Autofill: a single numeric cell increments by 1 per step; any other selection tiles its pattern into the dragged-over cells. This is this library's own simple rule, not a reimplementation of Excel/Sheets' pattern-detection autofill — there is no calculation engine here. |
 
 ## What this library intentionally does not do

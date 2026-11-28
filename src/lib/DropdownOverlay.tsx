@@ -21,7 +21,8 @@ export type DropdownOverlayProps = {
  * `<button>`.
  */
 export function DropdownOverlay(props: DropdownOverlayProps) {
-  const { rect, options, highlightedIndex, onSelect, multiple, selectedValues, id, optionId } = props;
+  const { rect, options, highlightedIndex, onSelect, multiple, selectedValues, id, optionId } =
+    props;
 
   return (
     <div

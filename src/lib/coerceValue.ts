@@ -28,7 +28,9 @@ export function coerceValue(raw: string, rule?: ValidationRule | null): CellValu
     }
     case "number": {
       if (trimmed === "") return raw;
-      const num = Number(/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed) ? trimmed.replace(/,/g, "") : trimmed);
+      const num = Number(
+        /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed) ? trimmed.replace(/,/g, "") : trimmed,
+      );
       return Number.isFinite(num) ? num : raw;
     }
   }

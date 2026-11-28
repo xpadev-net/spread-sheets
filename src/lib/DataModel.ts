@@ -114,9 +114,7 @@ export class DataModel {
 
   loadSnapshot(data: CellValue[][]): void {
     if (data.length !== this.#rows) {
-      throw new RangeError(
-        `setData expected ${this.#rows} rows, received ${data.length}`,
-      );
+      throw new RangeError(`setData expected ${this.#rows} rows, received ${data.length}`);
     }
     this.#cells.clear();
     this.#warningMessages.clear();

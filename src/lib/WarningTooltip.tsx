@@ -31,8 +31,8 @@ export function WarningTooltip({ rect, message, id, role = "tooltip" }: WarningT
         width: "max-content",
         maxWidth: 260,
         background: "var(--ss-warning, #d93025)",
-        color: "var(--ss-warning-text, #fff)"
-        ,border: "1px solid var(--ss-warning-text, transparent)",
+        color: "var(--ss-warning-text, #fff)",
+        border: "1px solid var(--ss-warning-text, transparent)",
         fontSize: 12,
         lineHeight: 1.4,
         padding: "6px 10px",

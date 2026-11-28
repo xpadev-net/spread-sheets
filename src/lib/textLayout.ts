@@ -27,7 +27,11 @@ export function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth:
  * throughout, so wrapping by character is the one strategy that works for
  * both CJK and Latin text without a script-aware line-breaking algorithm.
  */
-export function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): readonly string[] {
+export function wrapLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): readonly string[] {
   // Results depend only on (font, maxWidth, text), so a bounded cache keyed
   // on those stays valid across value/column-width changes without any
   // explicit invalidation. Callers must treat the returned array as read-only.
@@ -54,7 +58,8 @@ function computeWrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth:
   // Explicit line breaks (Alt+Enter in the editor, or pasted "\n") start a
   // new paragraph, each wrapped independently.
   const lines: string[] = [];
-  for (const paragraph of text.split(/\r\n|\r|\n/)) lines.push(...wrapParagraph(ctx, paragraph, maxWidth));
+  for (const paragraph of text.split(/\r\n|\r|\n/))
+    lines.push(...wrapParagraph(ctx, paragraph, maxWidth));
   return lines;
 }
 

@@ -25,13 +25,15 @@ function parseDay(v: CellValue): number | null {
   if (!m) return null;
   const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
   const d = new Date(t);
-  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
+  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3])
+    return null;
   return t / DAY_MS;
 }
 const formatDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
 const clean = (n: number) => (Number.isSafeInteger(n) ? n : Number(n.toPrecision(12)));
 // Step equality tolerates the subtraction error of decimals (1.2-1.1 vs 1.3-1.2).
-const sameStep = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+const sameStep = (a: number, b: number) =>
+  Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 /**
  * Pure function computing the values to write when dragging the fill handle
@@ -77,7 +79,9 @@ export function fillRange(
     if (line.every(isNum)) {
       if (n >= 2) {
         const d = (line[1] as number) - (line[0] as number);
-        const arithmetic = line.every((v, i) => i === 0 || sameStep((v as number) - (line[i - 1] as number), d));
+        const arithmetic = line.every(
+          (v, i) => i === 0 || sameStep((v as number) - (line[i - 1] as number), d),
+        );
         if (arithmetic) step = d;
       } else if (singleNumber === "increment") {
         step = 1;
@@ -117,8 +121,12 @@ export function fillRange(
   for (let r = destRange.start.row; r <= destRange.end.row; r++) {
     for (let c = destRange.start.col; c <= destRange.end.col; c++) {
       const j = vertical
-        ? backward ? sourceRange.start.row - r : r - sourceRange.end.row
-        : backward ? sourceRange.start.col - c : c - sourceRange.end.col;
+        ? backward
+          ? sourceRange.start.row - r
+          : r - sourceRange.end.row
+        : backward
+          ? sourceRange.start.col - c
+          : c - sourceRange.end.col;
       const value = lineFor(vertical ? c : r)(j);
       out.push({ address: { row: r, col: c }, value });
     }
