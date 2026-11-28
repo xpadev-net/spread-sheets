@@ -38,3 +38,14 @@ test("revalidateRange syncs warnings", () => {
   revalidateRange(dm, s, range);
   expect(dm.hasWarning(0, 0)).toBe(false);
 });
+
+test("number accepts exponent literals", () => {
+  const s = store({ type: "number" });
+  expect(s.evaluate(A, "1e-7").ok).toBe(true);
+});
+
+test("multi list honours a custom separator", () => {
+  const s = store({ type: "list", values: ["Tokyo, Japan", "Osaka"], strict: true, multiple: true, separator: ";" });
+  expect(s.evaluate(A, "Tokyo, Japan; Osaka").ok).toBe(true);
+  expect(s.evaluate(A, "Tokyo, Japan, Osaka").ok).toBe(false);
+});

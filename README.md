@@ -75,6 +75,7 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | `rows` | `number` | Row count. Changing it resizes the sheet in place: cells beyond the new size are dropped, the selection is clamped, and undo history is cleared. |
 | `cols` | `number` | Column count. Same behaviour as `rows`. |
 | `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when its `width`/`overflow`/`header` values change (inline literals are fine); this resets runtime column resizes. |
+| `validateOnLoad?` | `boolean` | Default `true`. Flags existing values that violate the validation rules (warning marker only; values are never changed) at mount and after `setData()`. `setValidation()` always re-evaluates its range. |
 | `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`. |
 | `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime. |
 | `onChange?` | `(e: CellChangeEvent) => void` | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)). |
@@ -172,6 +173,8 @@ type ListValidationRule = {
   values: string[] | ((ctx: CellAddress) => string[]);
   strict?: boolean; // when true, only listed values are valid; also enables the dropdown-only entry restriction
   mode?: "reject" | "warn";
+  multiple?: boolean; // multi-select; stored as a string joined by `separator`
+  separator?: string; // default ","; options must not contain it (use e.g. ";" if they have commas)
 };
 
 type NumberValidationRule = {

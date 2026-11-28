@@ -10,7 +10,7 @@ function key(row: number, col: number): string {
   return `${row},${col}`;
 }
 
-const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 function isRealIsoDate(str: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
@@ -63,7 +63,7 @@ export class ValidationStore {
         if (!rule.strict) return { ok: true, mode };
         const options = this.getListOptions(address, rule) ?? [];
         if (rule.multiple) {
-          const parts = typeof value === "string" ? value.split(",").map((p) => p.trim()).filter((p) => p !== "") : [];
+          const parts = typeof value === "string" ? value.split(rule.separator ?? ",").map((p) => p.trim()).filter((p) => p !== "") : [];
           const ok = parts.every((p) => options.includes(p));
           return ok
             ? { ok: true, mode }
