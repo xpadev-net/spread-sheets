@@ -373,7 +373,7 @@ type CustomValidationRule = {
   address: CellAddress;
   oldValue: CellValue;
   newValue: CellValue;
-  source: "edit" | "dropdown" | "fill" | "api" | "paste";
+  source: "edit" | "dropdown" | "fill" | "api" | "paste" | "undo" | "redo";
 };`}</Pre>
 
       <h3 style={styles.h3}>ValidationErrorEvent</h3>

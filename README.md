@@ -225,7 +225,7 @@ type CellChangeEvent = {
   address: CellAddress;
   oldValue: CellValue;
   newValue: CellValue;
-  source: "edit" | "dropdown" | "fill" | "api" | "paste";
+  source: "edit" | "dropdown" | "fill" | "api" | "paste" | "undo" | "redo";
 };
 ```
 
@@ -240,6 +240,30 @@ type ValidationErrorEvent = {
   source: CellChangeEvent["source"];
 };
 ```
+
+## Data lifecycle and undo history
+
+- **`initialData` is read only at mount.** Changing the prop later does nothing.
+  To replace the data of a mounted sheet call `setData()`; to start over
+  completely (data, selection, column widths, history) change the component's
+  `key` so React remounts it.
+- **`setData()` is a reset, not an edit.** It fires neither `onChange` nor
+  `onChangeBatch`, ignores `reject` rules, clears undo/redo history, and
+  re-evaluates warnings. Use `getData()` afterwards if you need to mirror it.
+- **What counts as a change.** Writing a cell's current value is a no-op: no
+  `onChange`, no history entry. Every other write — typing, dropdown, fill,
+  paste, delete, and the imperative `setValue`/`setRangeValues` (`source:
+  "api"`) — goes through the same validation pipeline and fires `onChange` per
+  cell, then `onChangeBatch` once for the whole operation.
+- **Undo/redo.** One user operation (a paste, a fill, a multi-cell delete, a
+  `setRangeValues` call) is one undo step. Undo/redo re-fires `onChange` /
+  `onChangeBatch` with `source: "undo"` / `"redo"` and **bypasses `reject`
+  rules**, so history always moves in lockstep with the data. History holds the
+  most recent 200 steps and is cleared by `setData()` and by changing `rows` /
+  `cols`.
+- **Rejected writes.** A `reject`-mode rule blocks the write, fires
+  `onValidationError`, and records nothing in history. For keyboard edits,
+  `rejectBehavior` chooses whether the editor closes or stays open.
 
 ## Interaction reference
 
