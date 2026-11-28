@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Spreadsheet, type SpreadsheetHandle, type CellChangeEvent, type ValidationErrorEvent } from "./lib/index.ts";
+import { Spreadsheet, type SpreadsheetHandle, type SpreadsheetProps, type CellChangeEvent, type ValidationErrorEvent } from "./lib/index.ts";
 
 const ROWS = 30;
 const COLS = 8;
@@ -12,6 +12,26 @@ const initialData: (string | number | boolean | null)[][] = Array.from({ length:
 );
 initialData[0][4] =
   "This is a deliberately long piece of text meant to overflow the column width so overflow handling can be checked";
+
+// Module-level so the reference is stable: Spreadsheet re-applies `validations` whenever it changes.
+const VALIDATIONS: SpreadsheetProps["validations"] = [
+  {
+    range: { start: { row: 0, col: 2 }, end: { row: ROWS - 1, col: 2 } },
+    rule: { type: "list", values: FRUITS, strict: true, mode: "warn" },
+  },
+  {
+    range: { start: { row: 0, col: 3 }, end: { row: ROWS - 1, col: 3 } },
+    rule: { type: "number", min: 0, max: 100, mode: "warn" },
+  },
+  {
+    range: { start: { row: 0, col: 6 }, end: { row: ROWS - 1, col: 6 } },
+    rule: { type: "checkbox" },
+  },
+  {
+    range: { start: { row: 0, col: 7 }, end: { row: ROWS - 1, col: 7 } },
+    rule: { type: "list", values: TAGS, strict: true, multiple: true, mode: "warn" },
+  },
+  ];
 
 export function Demo() {
   const sheetRef = useRef<SpreadsheetHandle>(null);
@@ -62,24 +82,7 @@ export function Demo() {
             { header: "Done" },
             { header: "Tags" },
           ]}
-          validations={[
-            {
-              range: { start: { row: 0, col: 2 }, end: { row: ROWS - 1, col: 2 } },
-              rule: { type: "list", values: FRUITS, strict: true, mode: "warn" },
-            },
-            {
-              range: { start: { row: 0, col: 3 }, end: { row: ROWS - 1, col: 3 } },
-              rule: { type: "number", min: 0, max: 100, mode: "warn" },
-            },
-            {
-              range: { start: { row: 0, col: 6 }, end: { row: ROWS - 1, col: 6 } },
-              rule: { type: "checkbox" },
-            },
-            {
-              range: { start: { row: 0, col: 7 }, end: { row: ROWS - 1, col: 7 } },
-              rule: { type: "list", values: TAGS, strict: true, multiple: true, mode: "warn" },
-            },
-          ]}
+          validations={VALIDATIONS}
           onChange={handleChange}
           onValidationError={handleValidationError}
         />
