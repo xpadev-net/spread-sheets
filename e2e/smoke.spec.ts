@@ -40,6 +40,20 @@ test("IME composition is not committed until it ends", async ({ page }) => {
   await expect(log(page).first()).toContainText("日本");
 });
 
+test("an Enter the IME consumed (keyCode 229, composition already ended) does not commit", async ({
+  page,
+}) => {
+  await clickCell(page, 20, 10);
+  await page.keyboard.type("abc");
+  const cdp = await page.context().newCDPSession(page);
+  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 };
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...enter });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...enter });
+  await expect(log(page)).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(log(page).first()).toContainText('"abc"');
+});
+
 test("paste writes multiple cells from tab-separated text", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await clickCell(page, 20, 10);

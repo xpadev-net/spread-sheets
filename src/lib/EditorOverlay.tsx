@@ -207,7 +207,10 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
       // Composition freeze invariant: Enter/Tab/Escape/Arrow are all used by
       // IMEs for candidate confirmation/navigation — never intercept them
       // while composing.
-      if (e.nativeEvent.isComposing || isComposingRef.current) return;
+      // Safari fires compositionend *before* the keydown that confirmed the
+      // composition, with isComposing already false but keyCode 229: that
+      // Enter belongs to the IME, so it must not commit/navigate either.
+      if (e.nativeEvent.isComposing || isComposingRef.current || e.keyCode === 229) return;
 
       if (!editing) {
         const mod = e.ctrlKey || e.metaKey;
