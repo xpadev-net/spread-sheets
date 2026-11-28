@@ -86,6 +86,7 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | `autoFocus?` | `boolean` | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs. |
 | `onColumnResize?` | `(e: { col: number; width: number }) => void` | Fires once when a drag-resize of a column ends, if the width changed. Not fired for `setColumnWidth`. |
 | `onRowResize?` | `(e: { row: number; height: number }) => void` | Fires once when a drag-resize of a row ends, if the height changed. Not fired for `setRowHeight`. |
+| `onContextMenu?` | `(e: { address: CellAddress \| null; clientX: number; clientY: number; pointerType: string }) => void` | Fires on right-click or a touch long-press released without dragging, so you can show your own menu. The clicked cell is selected first unless it is already inside the selection. When provided, the native context menu is suppressed over the grid. |
 
 Callbacks may be inline functions; the latest one is always used without re-subscribing.
 

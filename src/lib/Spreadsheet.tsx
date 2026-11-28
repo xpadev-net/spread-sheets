@@ -78,6 +78,19 @@ export type SpreadsheetProps = {
   onColumnResize?: (e: { col: number; width: number }) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
   onRowResize?: (e: { row: number; height: number }) => void;
+  /**
+   * Fires on right-click (mouse) or a touch long-press released without
+   * dragging, so the host can show its own menu. The clicked cell is selected
+   * first unless it is already inside the selection. When provided, the
+   * browser's native context menu is suppressed over the grid.
+   */
+  onContextMenu?: (e: {
+    /** The cell under the pointer, or null over a header / outside the cells. */
+    address: CellAddress | null;
+    clientX: number;
+    clientY: number;
+    pointerType: string;
+  }) => void;
   /** Accessible name of the grid (read by screen readers). Defaults to "スプレッドシート". */
   ariaLabel?: string;
 };
@@ -168,7 +181,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true, rejectBehavior = "discard" } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, onContextMenu, autoFocus = true, fillSingleNumber, validateOnLoad = true, rejectBehavior = "discard" } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
@@ -180,8 +193,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
   // and the imperative handle stable by always calling through the ref.
-  const callbacksRef = useRef({ onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize });
-  callbacksRef.current = { onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize };
+  const callbacksRef = useRef({ onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize, onContextMenu });
+  callbacksRef.current = { onChange, onChangeBatch, onValidationError, onSelectionChange, onColumnResize, onRowResize, onContextMenu };
 
   const dataModelRef = useRef<DataModel | null>(null);
   if (!dataModelRef.current) dataModelRef.current = new DataModel(rows, cols, initialData);
@@ -683,6 +696,42 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const touchTapRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchDragActiveRef = useRef(false);
+  const longPressOriginRef = useRef<{ x: number; y: number; moved: boolean; prevRange: CellRange } | null>(null);
+
+  function fireContextMenu(clientX: number, clientY: number, pointerType: string, restoreRange?: CellRange) {
+    const cb = callbacksRef.current.onContextMenu;
+    // Never move the selection mid-composition: the editor commits to it.
+    if (!cb || isComposingRef.current) return;
+    // Only report a cell for coordinates inside the sheet (hit tests clamp,
+    // so blank space beyond the last row/column would otherwise map to an edge cell).
+    const local = toCanvasLocal(clientX, clientY);
+    const inSheet =
+      !!local &&
+      local.x >= HEADER_WIDTH &&
+      local.y >= HEADER_HEIGHT &&
+      local.x - HEADER_WIDTH + scrollRef.current.left < gridRenderer.totalWidth() &&
+      local.y - HEADER_HEIGHT + scrollRef.current.top < gridRenderer.totalHeight();
+    const address = inSheet ? toCellAddress(clientX, clientY) : null;
+    if (address) {
+      const inRange = (r: CellRange) =>
+        address.row >= r.start.row && address.row <= r.end.row && address.col >= r.start.col && address.col <= r.end.col;
+      // A long press already collapsed the selection to the pressed cell;
+      // put a previous range back if the press landed inside it.
+      if (restoreRange && inRange(restoreRange)) selectionManager.setRange(restoreRange);
+      else if (!inRange(selectionManager.getRange())) selectionManager.moveTo(address, false);
+    }
+    cb({ address, clientX, clientY, pointerType });
+  }
+
+  function handleCanvasContextMenu(e: React.MouseEvent<Element>) {
+    if (!callbacksRef.current.onContextMenu) return; // keep the native menu
+    e.preventDefault();
+    // Touch long presses are reported on release (see pointerup), so skip
+    // the browser's own contextmenu for them to avoid firing twice.
+    const pointerType = (e.nativeEvent as PointerEvent).pointerType;
+    if (touchDragActiveRef.current || pointerType === "touch") return;
+    fireContextMenu(e.clientX, e.clientY, pointerType || "mouse");
+  }
 
   function clearLongPress() {
     if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
@@ -717,6 +766,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         longPressTimerRef.current = null;
         touchTapRef.current = null;
         touchDragActiveRef.current = true;
+        longPressOriginRef.current = {
+          x: like.clientX,
+          y: like.clientY,
+          moved: false,
+          prevRange: selectionManager.getRange(),
+        };
         navigator.vibrate?.(10);
         startPointerAction(like);
       }, LONG_PRESS_MS);
@@ -843,6 +898,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     if (tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= 10) {
       clearLongPress(); // moving: it's a scroll, not a long press
     }
+    const origin = longPressOriginRef.current;
+    if (origin && touchDragActiveRef.current && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) >= 10) {
+      origin.moved = true;
+    }
     const resize = resizingRef.current;
     if (resize) {
       resize.moved = true;
@@ -887,8 +946,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const wasTouchDrag = touchDragActiveRef.current;
     const tap = touchTapRef.current;
     endTouchGesture();
+    const origin = longPressOriginRef.current;
+    longPressOriginRef.current = null;
     if (wasTouchDrag) {
-      // fall through to the shared drag/resize finish below
+      // A long press released without dragging is a context-menu gesture.
+      if (origin && !origin.moved && !resizingRef.current?.moved) {
+        resizingRef.current = null;
+        fireContextMenu(e.clientX, e.clientY, "touch", origin.prevRange);
+      }
+      // then fall through to the shared drag/resize finish below
     } else if (tap && tap.id === e.pointerId) {
       if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
         startPointerAction(e);
@@ -1420,6 +1486,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             }}
             onPointerLeave={handleCanvasPointerLeave}
             onDoubleClick={handleCanvasDoubleClick}
+            onContextMenu={handleCanvasContextMenu}
           />
           <div
             className="ss-overlay-layer"
@@ -1520,6 +1587,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           />
           {!editing && (
             <FillHandle
+              onContextMenu={handleCanvasContextMenu}
               corner={fillCorner}
               selection={selection}
               isComposingRef={isComposingRef}

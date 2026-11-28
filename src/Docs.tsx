@@ -221,6 +221,11 @@ function App() {
             <C key="b">{"(e: { row: number; height: number }) => void"}</C>,
             "Fires once when a drag-resize of a row ends, if the height changed.",
           ],
+          [
+            <C key="a">onContextMenu?</C>,
+            <C key="b">{"(e: { address: CellAddress | null; clientX: number; clientY: number; pointerType: string }) => void"}</C>,
+            "Fires on right-click or a touch long-press released without dragging, so you can show your own menu. Suppresses the native menu when provided.",
+          ],
         ]}
       />
 
