@@ -195,9 +195,16 @@ export class GridRenderer {
    */
   shiftAxis(axis: "row" | "col", at: number, delta: number): void {
     const splice = <T>(arr: T[], fill: T): T[] => {
+      // concat, not splice(...spread): a huge insert would exceed the
+      // engine's argument limit.
+      if (delta > 0) {
+        return arr.slice(0, at).concat(
+          Array.from({ length: delta }, () => fill),
+          arr.slice(at),
+        );
+      }
       const out = arr.slice();
-      if (delta > 0) out.splice(at, 0, ...Array.from({ length: delta }, () => fill));
-      else out.splice(at, -delta);
+      out.splice(at, -delta);
       return out;
     };
     if (axis === "row") {

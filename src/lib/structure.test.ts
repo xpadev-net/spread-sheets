@@ -70,3 +70,14 @@ describe("ValidationStore.shiftAxis", () => {
     expect(v.getValidation(0, 1)).toBeNull();
   });
 });
+
+describe("GridRenderer.shiftAxis bulk insert", () => {
+  it("handles inserts larger than the engine's spread-argument limit", async () => {
+    const { GridRenderer } = await import("./GridRenderer.ts");
+    const m = new DataModel(1, 1);
+    const g = new GridRenderer(m);
+    m.shiftAxis("row", 0, 150_000);
+    g.shiftAxis("row", 0, 150_000);
+    expect(Number.isFinite(g.getRowY(m.rows - 1))).toBe(true);
+  });
+});
