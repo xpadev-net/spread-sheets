@@ -63,6 +63,8 @@ export class GridRenderer {
   #colOffsets: number[]; // prefix sums, length cols + 1
   #rowOffsets: number[]; // prefix sums, length rows + 1
   #overflow: TextOverflowMode[]; // per column, length cols
+  #align: (ColumnDef["align"])[] = [];
+  #format: (ColumnDef["format"])[] = [];
   #defaultRowHeight: number;
   // true until the row is explicitly resized (drag or the setRowHeight
   // API) — while true, wrap-mode overflow auto-grows the row to fit.
@@ -84,11 +86,15 @@ export class GridRenderer {
     this.#defaultRowHeight = defaultRowHeight;
     this.#colOffsets = [0];
     this.#overflow = [];
+    this.#align = [];
+    this.#format = [];
     this.#headers = [];
     for (let c = 0; c < dataModel.cols; c++) {
       const width = columns?.[c]?.width ?? DEFAULT_COL_WIDTH;
       this.#colOffsets.push(this.#colOffsets[c] + width);
       this.#overflow.push(columns?.[c]?.overflow ?? "ellipsis");
+      this.#align.push(columns?.[c]?.align);
+      this.#format.push(columns?.[c]?.format);
       this.#headers.push(columns?.[c]?.header);
     }
     this.#rowOffsets = [0];
@@ -113,10 +119,14 @@ export class GridRenderer {
     for (let r = 0; r < Math.min(rows, auto.length); r++) heights.push(this.getRowHeight(r));
     this.#colOffsets = [0];
     this.#overflow = [];
+    this.#align = [];
+    this.#format = [];
     this.#headers = [];
     for (let c = 0; c < cols; c++) {
       this.#colOffsets.push(this.#colOffsets[c] + (columns?.[c]?.width ?? DEFAULT_COL_WIDTH));
       this.#overflow.push(columns?.[c]?.overflow ?? "ellipsis");
+      this.#align.push(columns?.[c]?.align);
+      this.#format.push(columns?.[c]?.format);
       this.#headers.push(columns?.[c]?.header);
     }
     this.#rowOffsets = [0];
@@ -206,7 +216,7 @@ export class GridRenderer {
       if (value === null) continue;
       const maxWidth = this.getColWidth(c) - CELL_PADDING_X * 2;
       if (maxWidth <= 0) continue;
-      const lines = wrapLines(ctx, String(value), maxWidth).length;
+      const lines = wrapLines(ctx, (this.#format[c]?.(value) ?? String(value)), maxWidth).length;
       if (lines > maxLines) maxLines = lines;
     }
     return Math.max(this.#defaultRowHeight, maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2, MIN_ROW_HEIGHT);
@@ -392,7 +402,7 @@ export class GridRenderer {
     };
   }
 
-  #drawCellText(ctx: CanvasRenderingContext2D, theme: GridTheme, text: string, x: number, y: number, width: number, height: number, mode: TextOverflowMode): void {
+  #drawCellText(ctx: CanvasRenderingContext2D, theme: GridTheme, text: string, x: number, y: number, width: number, height: number, mode: TextOverflowMode, align: "left" | "center" | "right"): void {
     const maxWidth = width - CELL_PADDING_X * 2;
     if (maxWidth <= 0) return;
 
@@ -404,16 +414,18 @@ export class GridRenderer {
     ctx.rect(x, y, width, height);
     ctx.clip();
     ctx.fillStyle = theme.text;
+    const textX = align === "right" ? x + width - CELL_PADDING_X : align === "center" ? x + width / 2 : x + CELL_PADDING_X;
+    ctx.textAlign = align;
 
     if (mode === "wrap") {
       const lines = wrapLines(ctx, text, maxWidth);
       let lineY = y + WRAP_VERTICAL_PADDING + LINE_HEIGHT / 2;
       for (const line of lines) {
-        ctx.fillText(line, x + CELL_PADDING_X, lineY);
+        ctx.fillText(line, textX, lineY);
         lineY += LINE_HEIGHT;
       }
     } else {
-      ctx.fillText(ellipsize(ctx, text, maxWidth), x + CELL_PADDING_X, y + height / 2);
+      ctx.fillText(ellipsize(ctx, text, maxWidth), textX, y + height / 2);
     }
 
     ctx.restore();
@@ -498,7 +510,9 @@ export class GridRenderer {
         if (this.#validationStore?.getValidation(r, c)?.type === "checkbox") {
           this.#drawCheckbox(ctx, theme, value === true, x, y, rowHeight);
         } else if (value !== null) {
-          this.#drawCellText(ctx, theme, String(value), x, y, width, rowHeight, this.getColumnOverflow(c));
+          const format = this.#format[c];
+          const align = this.#align[c] ?? (typeof value === "number" ? "right" : "left");
+          this.#drawCellText(ctx, theme, format ? format(value) : String(value), x, y, width, rowHeight, this.getColumnOverflow(c), align);
         }
 
         if (this.#dataModel.hasWarning(r, c)) {
