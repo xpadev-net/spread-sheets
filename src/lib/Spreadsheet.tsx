@@ -1381,7 +1381,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
             let nc = c + dCol;
             while (
               inBounds(nr, nc) &&
-              (gridRenderer.isRowHidden(nr) || gridRenderer.isColumnHidden(nc))
+              // Only the axis being moved along matters: the other coordinate is
+              // fixed and may itself be hidden (e.g. after a header selection).
+              ((dRow !== 0 && gridRenderer.isRowHidden(nr)) ||
+                (dCol !== 0 && gridRenderer.isColumnHidden(nc)))
             ) {
               nr += dRow;
               nc += dCol;
@@ -1392,7 +1395,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           let c = focus.col;
           const first = advance(r, c);
           if (!first) return;
-          if (!isEmptyCell(r, c) && !isEmptyCell(first[0], first[1])) {
+          if (
+            !gridRenderer.isRowHidden(r) &&
+            !gridRenderer.isColumnHidden(c) &&
+            !isEmptyCell(r, c) &&
+            !isEmptyCell(first[0], first[1])
+          ) {
             for (let n = advance(r, c); n && !isEmptyCell(n[0], n[1]); n = advance(r, c)) {
               [r, c] = n;
             }
