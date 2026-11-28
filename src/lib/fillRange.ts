@@ -14,7 +14,24 @@ export type FillOptions = {
 };
 
 const isNum = (v: CellValue): v is number => typeof v === "number" && Number.isFinite(v);
-const clean = (n: number) => Number(n.toPrecision(12));
+// Rounds float noise (0.1 + 0.2) off fractional results. Exact safe-integer
+// results are never rounded, so 13+ digit IDs survive a fill.
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 86_400_000;
+/** Day number for a strict ISO "YYYY-MM-DD" string, else null. */
+function parseDay(v: CellValue): number | null {
+  if (typeof v !== "string") return null;
+  const m = DATE_RE.exec(v);
+  if (!m) return null;
+  const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const d = new Date(t);
+  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
+  return t / DAY_MS;
+}
+const formatDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+const clean = (n: number) => (Number.isSafeInteger(n) ? n : Number(n.toPrecision(12)));
+// Step equality tolerates the subtraction error of decimals (1.2-1.1 vs 1.3-1.2).
+const sameStep = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 /**
  * Pure function computing the values to write when dragging the fill handle
@@ -28,6 +45,7 @@ const clean = (n: number) => Number(n.toPrecision(12));
  *     continue that series, in either direction
  *   - a single number is incremented by 1 per step or copied, per
  *     `options.singleNumber` (default "increment")
+ *   - ISO dates ("2026-01-31") follow the same rules, stepping in days
  *   - anything else tiles the source values
  */
 export function fillRange(
@@ -59,10 +77,27 @@ export function fillRange(
     if (line.every(isNum)) {
       if (n >= 2) {
         const d = (line[1] as number) - (line[0] as number);
-        const arithmetic = line.every((v, i) => i === 0 || clean((v as number) - (line[i - 1] as number)) === clean(d));
+        const arithmetic = line.every((v, i) => i === 0 || sameStep((v as number) - (line[i - 1] as number), d));
         if (arithmetic) step = d;
       } else if (singleNumber === "increment") {
         step = 1;
+      }
+    }
+    const days = line.map(parseDay);
+    if (days.every((d) => d !== null)) {
+      const d = days as number[];
+      let dayStep: number | null = null;
+      if (n >= 2) {
+        const diff = d[1] - d[0];
+        if (d.every((v, i) => i === 0 || v - d[i - 1] === diff)) dayStep = diff;
+      } else if (singleNumber === "increment") {
+        dayStep = 1;
+      }
+      if (dayStep !== null) {
+        const s = dayStep;
+        fn = backward ? (j) => formatDay(d[0] - j * s) : (j) => formatDay(d[n - 1] + j * s);
+        lineCache.set(index, fn);
+        return fn;
       }
     }
     if (step !== null) {

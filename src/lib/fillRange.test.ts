@@ -43,4 +43,37 @@ describe("fillRange", () => {
     const m = new DataModel(5, 1, [[1], [2], [4], [null], [null]]);
     expect(vals(fillRange(R(0, 0, 2, 0), R(3, 0, 4, 0), m))).toEqual([1, 2]);
   });
+
+  it("does not corrupt integers longer than 12 digits", () => {
+    const m = new DataModel(3, 1, [[1234567890123], [1234567890124], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 2, 0), m))).toEqual([1234567890125]);
+    const single = new DataModel(2, 1, [[1234567890123], [null]]);
+    expect(vals(fillRange(R(0, 0, 0, 0), R(1, 0, 1, 0), single))).toEqual([1234567890124]);
+  });
+
+  it("still removes float noise from fractional series", () => {
+    const m = new DataModel(4, 1, [[0.1], [0.2], [null], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 3, 0), m))).toEqual([0.3, 0.4]);
+  });
+
+  it("continues decimal series whose steps differ only by float noise", () => {
+    const m = new DataModel(5, 1, [[1.1], [1.2], [1.3], [null], [null]]);
+    expect(vals(fillRange(R(0, 0, 2, 0), R(3, 0, 4, 0), m))).toEqual([1.4, 1.5]);
+    const d = new DataModel(3, 1, [[1.1], [0.6], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 2, 0), d))).toEqual([0.1]);
+  });
+
+  it("keeps 16-digit safe integers exact", () => {
+    const m = new DataModel(3, 1, [[1234567890123455], [1234567890123456], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 2, 0), m))).toEqual([1234567890123457]);
+  });
+
+  it("continues ISO dates", () => {
+    const one = new DataModel(3, 1, [["2026-01-31"], [null], [null]]);
+    const R = (r0: number, r1: number) => ({ start: { row: r0, col: 0 }, end: { row: r1, col: 0 } });
+    expect(fillRange(R(0, 0), R(1, 2), one).map((c) => c.value)).toEqual(["2026-02-01", "2026-02-02"]);
+    const two = new DataModel(4, 1, [["2026-01-01"], ["2026-01-08"], [null], [null]]);
+    expect(fillRange(R(0, 1), R(2, 3), two).map((c) => c.value)).toEqual(["2026-01-15", "2026-01-22"]);
+    expect(fillRange(R(0, 0), R(1, 2), one, { singleNumber: "copy" }).map((c) => c.value)).toEqual(["2026-01-31", "2026-01-31"]);
+  });
 });

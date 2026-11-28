@@ -5,6 +5,8 @@
   --ss-header-bg: #f8f9fa;
   --ss-header-text: #5f6368;
   --ss-header-border: #c4c7c5;
+  --ss-header-selected-bg: #d3e3fd;
+  --ss-header-selected-text: #1f1f1f;
   --ss-accent: #1a73e8;
   --ss-selection-fill: rgba(26, 115, 232, 0.08);
   --ss-warning: #d93025;
@@ -30,6 +32,8 @@
     --ss-header-bg: #2b2b2b;
     --ss-header-text: #bdc1c6;
     --ss-header-border: #5f6368;
+    --ss-header-selected-bg: #394457;
+    --ss-header-selected-text: #e8eaed;
     --ss-accent: #8ab4f8;
     --ss-selection-fill: rgba(138, 180, 248, 0.16);
     --ss-warning: #f28b82;
@@ -53,6 +57,8 @@
     --ss-header-bg: Canvas;
     --ss-header-text: CanvasText;
     --ss-header-border: CanvasText;
+    --ss-header-selected-bg: Highlight;
+    --ss-header-selected-text: HighlightText;
     --ss-accent: Highlight;
     --ss-selection-fill: color-mix(in srgb, Highlight 25%, transparent);
     --ss-warning: LinkText;
