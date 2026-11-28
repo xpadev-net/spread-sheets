@@ -14,9 +14,11 @@ export type FillOptions = {
 };
 
 const isNum = (v: CellValue): v is number => typeof v === "number" && Number.isFinite(v);
-// 15 significant digits strips float noise (0.1 + 0.2) without truncating
-// large integers such as 13-digit IDs, which 12 digits would corrupt.
-const clean = (n: number) => Number(n.toPrecision(15));
+// Rounds float noise (0.1 + 0.2) off fractional results. Exact safe-integer
+// results are never rounded, so 13+ digit IDs survive a fill.
+const clean = (n: number) => (Number.isSafeInteger(n) ? n : Number(n.toPrecision(12)));
+// Step equality tolerates the subtraction error of decimals (1.2-1.1 vs 1.3-1.2).
+const sameStep = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 /**
  * Pure function computing the values to write when dragging the fill handle
@@ -61,7 +63,7 @@ export function fillRange(
     if (line.every(isNum)) {
       if (n >= 2) {
         const d = (line[1] as number) - (line[0] as number);
-        const arithmetic = line.every((v, i) => i === 0 || clean((v as number) - (line[i - 1] as number)) === clean(d));
+        const arithmetic = line.every((v, i) => i === 0 || sameStep((v as number) - (line[i - 1] as number), d));
         if (arithmetic) step = d;
       } else if (singleNumber === "increment") {
         step = 1;

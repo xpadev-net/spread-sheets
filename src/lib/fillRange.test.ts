@@ -55,4 +55,16 @@ describe("fillRange", () => {
     const m = new DataModel(4, 1, [[0.1], [0.2], [null], [null]]);
     expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 3, 0), m))).toEqual([0.3, 0.4]);
   });
+
+  it("continues decimal series whose steps differ only by float noise", () => {
+    const m = new DataModel(5, 1, [[1.1], [1.2], [1.3], [null], [null]]);
+    expect(vals(fillRange(R(0, 0, 2, 0), R(3, 0, 4, 0), m))).toEqual([1.4, 1.5]);
+    const d = new DataModel(3, 1, [[1.1], [0.6], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 2, 0), d))).toEqual([0.1]);
+  });
+
+  it("keeps 16-digit safe integers exact", () => {
+    const m = new DataModel(3, 1, [[1234567890123455], [1234567890123456], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 2, 0), m))).toEqual([1234567890123457]);
+  });
 });
