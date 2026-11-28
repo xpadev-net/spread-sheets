@@ -14,7 +14,9 @@ export type FillOptions = {
 };
 
 const isNum = (v: CellValue): v is number => typeof v === "number" && Number.isFinite(v);
-const clean = (n: number) => Number(n.toPrecision(12));
+// 15 significant digits strips float noise (0.1 + 0.2) without truncating
+// large integers such as 13-digit IDs, which 12 digits would corrupt.
+const clean = (n: number) => Number(n.toPrecision(15));
 
 /**
  * Pure function computing the values to write when dragging the fill handle
