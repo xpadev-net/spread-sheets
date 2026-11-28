@@ -4,7 +4,7 @@ function key(row: number, col: number): string {
   return `${row},${col}`;
 }
 
-export type DataModelChangeListener = (address: CellAddress) => void;
+export type DataModelChangeListener = (address: CellAddress | null) => void;
 
 /**
  * Sparse in-memory cell store. Pure get/set — no file/network I/O.
@@ -142,7 +142,7 @@ export class DataModel {
 
   #notify(address: CellAddress | null): void {
     for (const listener of this.#listeners) {
-      listener(address ?? { row: -1, col: -1 });
+      listener(address);
     }
   }
 }
