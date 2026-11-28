@@ -353,6 +353,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     // toggle checkboxes or start resizes (leave the context menu alone).
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "touch") {
+      // Cancel the compat mousedown (it would blur the focus catcher);
+      // native panning is governed by touch-action, not this.
+      e.preventDefault();
       touchTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
       return;
     }
@@ -499,6 +502,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       touchTapRef.current = null;
       if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
         startPointerAction(e);
+        // A tap is not a drag: end any resize/drag the action began.
+        resizingRef.current = null;
         dragSelectingRef.current = false;
         canvasRef.current?.releasePointerCapture(e.pointerId);
       }
