@@ -1,6 +1,3 @@
-import { coerceValue } from "./coerceValue.ts";
-import type { CellValue } from "./types.ts";
-
 function normalizeRows(rows: string[][]): string[][] {
   const maxCols = Math.max(0, ...rows.map((row) => row.length));
   return rows.map((row) => row.concat(Array(maxCols - row.length).fill("")));
@@ -16,30 +13,80 @@ function normalizeRows(rows: string[][]): string[][] {
 function parseHtmlTable(html: string): string[][] | null {
   if (!html.includes("<table")) return null;
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const trs = Array.from(doc.querySelectorAll("table tr"));
+  const table = doc.querySelector("table");
+  if (!table) return null;
+  // Only rows belonging to this table, not to tables nested inside cells.
+  const trs = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.closest("table") === table);
   if (trs.length === 0) return null;
-  const rows = trs.map((tr) =>
-    Array.from(tr.querySelectorAll("td, th")).map((cell) => (cell.textContent ?? "").trim()),
-  );
+  const rows = trs.map((tr) => {
+    const out: string[] = [];
+    for (const cell of Array.from(tr.querySelectorAll("td, th"))) {
+      if (cell.closest("tr") !== tr) continue;
+      for (const br of Array.from(cell.querySelectorAll("br"))) br.replaceWith("\n");
+      const text = (cell.textContent ?? "").trim();
+      const span = Math.max(1, Number.parseInt(cell.getAttribute("colspan") ?? "1", 10) || 1);
+      out.push(text);
+      for (let i = 1; i < Math.min(span, 1000); i++) out.push("");
+    }
+    return out;
+  });
   return rows.some((row) => row.length > 0) ? rows : null;
 }
 
-/** Plain-text fallback: detect comma vs. tab as the column delimiter, matching how Excel/Sheets write text/plain. */
+/**
+ * Plain-text fallback: tab-separated rows (what Excel/Sheets write) with
+ * RFC4180-style double-quoting so cells may contain tabs, newlines and
+ * quotes. Commas are never treated as separators, so a one-column value
+ * like a multi-select "Apple, Banana" stays in one cell.
+ */
 function parseDelimitedText(text: string): string[][] | null {
-  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-  while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-  if (lines.length === 0) return null;
-  const commaCount = (text.match(/,/g) ?? []).length;
-  const tabCount = (text.match(/\t/g) ?? []).length;
-  const delimiter = tabCount >= commaCount ? "\t" : ",";
-  return lines.map((line) => line.split(delimiter).map((cell) => cell.trim()));
+  // Excel and friends terminate the last row with a newline; don't turn it into an extra row.
+  const src = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, "");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+  let cellStart = true;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else inQuotes = false;
+      } else cell += ch;
+    } else if (ch === '"' && cellStart) {
+      inQuotes = true;
+      cellStart = false;
+    } else if (ch === "\t") {
+      row.push(cell);
+      cell = "";
+      cellStart = true;
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      cellStart = true;
+    } else {
+      cell += ch;
+      cellStart = false;
+    }
+  }
+  if (cell !== "" || row.length > 0 || rows.length === 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.length > 0 ? rows : null;
 }
 
 /**
- * Parses a paste ClipboardEvent's DataTransfer into a CellValue grid,
+ * Parses a paste ClipboardEvent's DataTransfer into a grid of raw strings,
  * preferring an HTML <table> flavor over plain text when both are present.
+ * Type conversion is left to the caller, which knows each target cell's rule.
  */
-export function parseClipboardData(clipboardData: DataTransfer): CellValue[][] | null {
+export function parseClipboardData(clipboardData: DataTransfer): string[][] | null {
   const html = clipboardData.getData("text/html");
   let rows: string[][] | null = html ? parseHtmlTable(html) : null;
 
@@ -49,5 +96,5 @@ export function parseClipboardData(clipboardData: DataTransfer): CellValue[][] |
   }
 
   if (!rows || rows.length === 0) return null;
-  return normalizeRows(rows).map((row) => row.map(coerceValue));
+  return normalizeRows(rows);
 }

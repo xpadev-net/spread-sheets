@@ -71,7 +71,11 @@ export type SpreadsheetHandle = {
 
 /** TSV is the lingua franca for spreadsheet clipboard interop (Excel/Sheets both read/write it). */
 function toTSV(values: CellValue[][]): string {
-  return values.map((row) => row.map((v) => (v === null ? "" : String(v))).join("\t")).join("\n");
+  const quote = (v: CellValue) => {
+    const s = v === null ? "" : String(v);
+    return /[\t\n\r"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return values.map((row) => row.map(quote).join("\t")).join("\n");
 }
 
 /**
@@ -146,6 +150,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   );
   const rafRef = useRef<number | null>(null);
   const clipboardRef = useRef<CellValue[][] | null>(null);
+  // The TSV text last written for clipboardRef, to tell our own copy from an external one.
+  const clipboardTextRef = useRef<string | null>(null);
   // Set right before a dropdown-driven value change (a multi-select pick
   // splicing the picked value into the text) so the resulting onValueChange
   // doesn't reset the arrow/Tab-navigated highlight back to -1 — only an
@@ -335,7 +341,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       const parts = currentToken !== "" ? [...confirmed, currentToken] : confirmed;
       return parts.length > 0 ? parts.join(", ") : null;
     }
-    return coerceValue(raw);
+    return coerceValue(raw, rule);
   }
 
   function commitEditIfAny() {
@@ -564,6 +570,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const range = selectionManager.getRange();
     const values = dataModel.getRangeValues(range);
     clipboardRef.current = values;
+    clipboardTextRef.current = toTSV(values);
     // Best-effort mirror to the OS clipboard (TSV — what Excel/Sheets read
     // and write) so a copied range can also be pasted outside the app.
     // Failures (denied permission, insecure context) are silent: the
@@ -579,12 +586,22 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     // text/html <table> flavor an external Google Sheets copy provides)
     // over the in-app clipboard; fall back to the in-app clipboard when the
     // OS clipboard has nothing usable (e.g. writeText was denied on copy).
-    let values: CellValue[][] | null = parseClipboardData(clipboardData);
-    if (!values?.length || !values[0]?.length) values = clipboardRef.current;
-    if (!values?.length || !values[0]?.length) return;
+    // When the OS clipboard still holds exactly what we last copied, use the
+    // typed in-app values so booleans, leading-zero strings etc. survive.
+    const osText = clipboardData.getData("text/plain");
+    const isOwnCopy = clipboardRef.current && clipboardTextRef.current !== null && osText === clipboardTextRef.current;
+    let rawValues: string[][] | null = null;
+    let values: CellValue[][] | null = null;
+    if (isOwnCopy) values = clipboardRef.current;
+    else {
+      rawValues = parseClipboardData(clipboardData);
+      if (!rawValues?.length || !rawValues[0]?.length) values = clipboardRef.current;
+    }
+    const grid: (CellValue | string)[][] | null = values ?? rawValues;
+    if (!grid?.length || !grid[0]?.length) return;
 
-    const srcRows = values.length;
-    const srcCols = values[0].length;
+    const srcRows = grid.length;
+    const srcCols = grid[0].length;
     const selection = selectionManager.getRange();
     const selRows = selection.end.row - selection.start.row + 1;
     const selCols = selection.end.col - selection.start.col + 1;
@@ -596,7 +613,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
     for (let r = selection.start.row; r <= destEndRow; r++) {
       for (let c = selection.start.col; c <= destEndCol; c++) {
-        const value = values[(r - selection.start.row) % srcRows][(c - selection.start.col) % srcCols];
+        const cell = grid[(r - selection.start.row) % srcRows][(c - selection.start.col) % srcCols];
+        // Raw external text is converted per the destination cell's rule; typed in-app values pass through.
+        const value: CellValue =
+          typeof cell === "string" && rawValues ? coerceValue(cell, validationStore.getValidation(r, c)) : cell;
         pairs.push({ address: { row: r, col: c }, value, source: "paste" });
       }
     }
