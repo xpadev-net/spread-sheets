@@ -1,6 +1,7 @@
 import type React from "react";
 import {
   forwardRef,
+  useId,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -13,7 +14,8 @@ import {
 import { DataModel } from "./DataModel.ts";
 import { ValidationStore } from "./ValidationStore.ts";
 import { SelectionManager } from "./SelectionManager.ts";
-import { GridRenderer, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
+import { resolveTheme } from "./theme.ts";
+import { GridRenderer, columnLabel, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
 import { commitCellValue, writeCellValueUnchecked } from "./commitCellValue.ts";
 import { coerceValue } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
@@ -57,6 +59,8 @@ export type SpreadsheetProps = {
   onColumnResize?: (e: { col: number; width: number }) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
   onRowResize?: (e: { row: number; height: number }) => void;
+  /** Accessible name of the grid (read by screen readers). Defaults to "スプレッドシート". */
+  ariaLabel?: string;
 };
 
 export type SpreadsheetHandle = {
@@ -132,6 +136,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 ) {
   const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
     props;
+  const ariaLabel = props.ariaLabel ?? "スプレッドシート";
+  const idPrefix = useId();
+  const activeCellId = `${idPrefix}-active-cell`;
+  const listboxId = `${idPrefix}-listbox`;
+  const tooltipId = `${idPrefix}-warning`;
+  const optionId = (index: number) => `${idPrefix}-option-${index}`;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
   // and the imperative handle stable by always calling through the ref.
@@ -290,6 +300,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       viewportHeight: container.clientHeight,
       selection,
       activeCell,
+      theme: resolveTheme(container),
     });
     // Overlays only need a React re-render when something that positions
     // them changed, not on every frame.
@@ -302,12 +313,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       gridRenderer.totalHeight(),
       JSON.stringify(selection),
       JSON.stringify(activeCell),
+      // The screen-reader announcement is rendered from the active cell's
+      // value/warning, so a change to either must re-render the overlays.
+      JSON.stringify(dataModel.getValue(activeCell.row, activeCell.col)),
+      dataModel.getWarningMessage(activeCell.row, activeCell.col) ?? "",
     ].join("|");
     if (signature !== lastOverlaySignatureRef.current) {
       lastOverlaySignatureRef.current = signature;
       bumpVersion();
     }
-  }, [gridRenderer, selectionManager]);
+  }, [gridRenderer, selectionManager, dataModel]);
 
   const requestRedraw = useCallback(() => {
     if (rafRef.current != null) return;
@@ -458,6 +473,20 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
     container.addEventListener("scroll", handleScroll, { passive: true });
     return () => container.removeEventListener("scroll", handleScroll);
+  }, [requestRedraw]);
+
+  // The canvas can't react to CSS media queries on its own, so repaint when
+  // the colour scheme / high-contrast mode flips.
+  useEffect(() => {
+    const queries = [
+      window.matchMedia("(prefers-color-scheme: dark)"),
+      window.matchMedia("(forced-colors: active)"),
+    ];
+    const onChangeQuery = () => requestRedraw();
+    for (const q of queries) q.addEventListener("change", onChangeQuery);
+    return () => {
+      for (const q of queries) q.removeEventListener("change", onChangeQuery);
+    };
   }, [requestRedraw]);
 
   useEffect(() => {
@@ -1120,6 +1149,24 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const warningMessage = warningCell ? dataModel.getWarningMessage(warningCell.row, warningCell.col) : null;
   const warningRect = warningCell ? gridRenderer.cellRect(warningCell, scrollLeft, scrollTop) : null;
 
+  // Screen-reader description of the active cell: "B3、列見出し、値 …、警告 …".
+  const activeValue = dataModel.getValue(activeCell.row, activeCell.col);
+  const activeWarning = dataModel.hasWarning(activeCell.row, activeCell.col)
+    ? dataModel.getWarningMessage(activeCell.row, activeCell.col)
+    : null;
+  const activeColLetter = columnLabel(activeCell.col);
+  const activeHeader = gridRenderer.getColumnHeader(activeCell.col);
+  const activeLabel = `${activeColLetter}${activeCell.row + 1}${activeHeader !== activeColLetter ? `(${activeHeader})` : ""}`;
+  const activeCheckbox = validationStore.getValidation(activeCell.row, activeCell.col)?.type === "checkbox";
+  const activeValueText = activeCheckbox
+    ? activeValue === true
+      ? "チェック済み"
+      : "未チェック"
+    : activeValue === null || activeValue === ""
+      ? "空"
+      : String(activeValue);
+  const activeAnnouncement = `${activeLabel}、値 ${activeValueText}${activeWarning ? `、警告 ${activeWarning}` : ""}`;
+
   const fillCorner = {
     x: HEADER_WIDTH + gridRenderer.getColX(selection.end.col) + gridRenderer.getColWidth(selection.end.col) - scrollLeft,
     y: HEADER_HEIGHT + gridRenderer.getRowY(selection.end.row) + gridRenderer.getRowHeight(selection.end.row) - scrollTop,
@@ -1135,7 +1182,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       top: startRect.y,
       width: endRect.x + endRect.width - startRect.x,
       height: endRect.y + endRect.height - startRect.y,
-      border: "1px dashed #1a73e8",
+      border: "1px dashed var(--ss-accent, #1a73e8)",
       pointerEvents: "none",
     };
   }
@@ -1144,6 +1191,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     <div
       ref={containerRef}
       className="ss-viewport"
+      role="grid"
+      aria-label={ariaLabel}
+      aria-rowcount={rows}
+      aria-colcount={cols}
+      aria-multiselectable="true"
       style={{ position: "relative", overflow: "auto", width: "100%", height: "100%" }}
     >
       <div
@@ -1168,6 +1220,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           <canvas
             ref={canvasRef}
             className="ss-canvas"
+            aria-hidden="true"
             style={{ display: "block" }}
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
@@ -1180,8 +1233,27 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             style={{ position: "absolute", top: 0, left: 0, width: 0, height: 0, overflow: "visible" }}
             onKeyDownCapture={handleOverlayKeyDownCapture}
           >
+            <div className="ss-visually-hidden" role="row" aria-rowindex={activeCell.row + 1}>
+              <div
+                id={activeCellId}
+                role="gridcell"
+                aria-colindex={activeCell.col + 1}
+                aria-selected="true"
+                aria-invalid={activeWarning ? true : undefined}
+              >
+                {activeAnnouncement}
+              </div>
+            </div>
+            <div className="ss-visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+              {activeAnnouncement}
+            </div>
             <EditorOverlay
             ref={editorRef}
+            ariaLabel={`${ariaLabel}のセル入力`}
+            activeDescendantId={activeCellId}
+            listboxId={showDropdown ? listboxId : undefined}
+            highlightedOptionId={showDropdown && dropdownHighlight >= 0 ? optionId(dropdownHighlight) : undefined}
+            describedById={warningRect && warningMessage ? tooltipId : undefined}
             rect={activeCellRect}
             editing={editing}
             overflowMode={gridRenderer.getColumnOverflow(activeCell.col)}
@@ -1266,12 +1338,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
               options={dropdownOptions}
               highlightedIndex={dropdownHighlight}
               onSelect={handleDropdownSelect}
+              id={listboxId}
+              optionId={optionId}
               multiple={isMultiListEditing}
               selectedValues={selectedMultiValues}
             />
           )}
           {fillPreviewStyle && <div style={fillPreviewStyle} />}
-          {warningRect && warningMessage && <WarningTooltip rect={warningRect} message={warningMessage} />}
+          {warningRect && warningMessage && <WarningTooltip id={tooltipId} rect={warningRect} message={warningMessage} />}
           </div>
         </div>
       </div>
