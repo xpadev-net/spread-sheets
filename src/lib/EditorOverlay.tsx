@@ -75,6 +75,16 @@ export type EditorOverlayProps = {
   editing: boolean;
   /** The active cell's column overflow mode — wrap grows the box in height (at a fixed width); ellipsis grows it in width (single line). */
   overflowMode: TextOverflowMode;
+  /** Accessible name for the editor textarea (the focus owner of the grid). */
+  ariaLabel: string;
+  /** DOM id of the active gridcell element (aria-activedescendant target). */
+  activeDescendantId?: string;
+  /** DOM id of the open dropdown listbox, if any (aria-controls). */
+  listboxId?: string;
+  /** DOM id of the highlighted dropdown option, if any (takes priority over the cell as the active descendant). */
+  highlightedOptionId?: string;
+  /** DOM id of the warning tooltip describing the active cell, if shown. */
+  describedById?: string;
   isComposingRef: React.MutableRefObject<boolean>;
   pendingBlurRef: React.MutableRefObject<"commit" | null>;
   /** compositionstart or first input event while not editing — parent should switch to editing mode in place. */
@@ -313,6 +323,16 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
         // Enter behavior rather than a text editor's.
         case "Enter":
           e.preventDefault();
+          if (e.altKey) {
+            // Alt+Enter: in-cell line break (wrap columns only — a
+            // single-line ellipsis box has nowhere to show it).
+            const el = inputRef.current;
+            if (el && overflowMode === "wrap") {
+              el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");
+              autosize();
+            }
+            return;
+          }
           props.onCommit(inputRef.current?.value ?? "", { dRow: e.shiftKey ? -1 : 1, dCol: 0 });
           resetToHidden();
           return;
@@ -392,10 +412,10 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
           padding: `${wrap ? WRAP_VERTICAL_PADDING : 0}px ${CELL_PADDING_X - 1}px`,
           margin: 0,
           boxSizing: "border-box",
-          border: `${BORDER_WIDTH}px solid #1a73e8`,
+          border: `${BORDER_WIDTH}px solid var(--ss-accent, #1a73e8)`,
           outline: "none",
-          background: "#fff",
-          color: "#1f1f1f",
+          background: "var(--ss-bg, #fff)",
+          color: "var(--ss-text, #1f1f1f)",
           resize: "none",
           overflow: "hidden",
           whiteSpace: wrap ? "pre-wrap" : "pre",
@@ -423,6 +443,13 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
         className="ss-editor-overlay"
         style={style}
         rows={1}
+        aria-label={props.ariaLabel}
+        aria-multiline="false"
+        aria-activedescendant={props.highlightedOptionId ?? props.activeDescendantId}
+        aria-controls={props.listboxId}
+        aria-expanded={props.listboxId ? true : undefined}
+        aria-haspopup={props.listboxId ? "listbox" : undefined}
+        aria-describedby={props.describedById}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

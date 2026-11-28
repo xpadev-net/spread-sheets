@@ -1,5 +1,6 @@
 import type { DataModel } from "./DataModel.ts";
 import { CELL_PADDING_X, LINE_HEIGHT, WRAP_VERTICAL_PADDING, ellipsize, wrapLines } from "./textLayout.ts";
+import { DEFAULT_THEME, type GridTheme } from "./theme.ts";
 import type { ValidationStore } from "./ValidationStore.ts";
 import type { CellAddress, CellRange, ColumnDef, TextOverflowMode } from "./types.ts";
 
@@ -12,7 +13,7 @@ export const MIN_ROW_HEIGHT = 16;
 export const CHECKBOX_SIZE = 14;
 const RESIZE_HIT_TOLERANCE = 4;
 
-function columnLabel(col: number): string {
+export function columnLabel(col: number): string {
   let n = col;
   let label = "";
   do {
@@ -49,6 +50,7 @@ export type DrawParams = {
   viewportHeight: number;
   selection: CellRange;
   activeCell: CellAddress;
+  theme?: GridTheme;
 };
 
 /**
@@ -118,6 +120,11 @@ export class GridRenderer {
       this.#rowOffsets.push(this.#rowOffsets[r] + (heights[r] ?? this.#defaultRowHeight));
       this.#autoRowHeight.push(auto[r] ?? true);
     }
+  }
+
+  /** Header text for a column (custom header, else A/B/C…), for assistive-tech announcements. */
+  getColumnHeader(col: number): string {
+    return this.#headers[col] ?? columnLabel(col);
   }
 
   getColWidth(col: number): number {
@@ -304,7 +311,7 @@ export class GridRenderer {
     };
   }
 
-  #drawCellText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, height: number, mode: TextOverflowMode): void {
+  #drawCellText(ctx: CanvasRenderingContext2D, theme: GridTheme, text: string, x: number, y: number, width: number, height: number, mode: TextOverflowMode): void {
     const maxWidth = width - CELL_PADDING_X * 2;
     if (maxWidth <= 0) return;
 
@@ -315,7 +322,7 @@ export class GridRenderer {
     ctx.beginPath();
     ctx.rect(x, y, width, height);
     ctx.clip();
-    ctx.fillStyle = "#1f1f1f";
+    ctx.fillStyle = theme.text;
 
     if (mode === "wrap") {
       const lines = wrapLines(ctx, text, maxWidth);
@@ -331,7 +338,7 @@ export class GridRenderer {
     ctx.restore();
   }
 
-  #drawCheckbox(ctx: CanvasRenderingContext2D, checked: boolean, x: number, y: number, height: number): void {
+  #drawCheckbox(ctx: CanvasRenderingContext2D, theme: GridTheme, checked: boolean, x: number, y: number, height: number): void {
     const size = CHECKBOX_SIZE;
     const boxX = x + CELL_PADDING_X;
     const boxY = y + (height - size) / 2;
@@ -339,8 +346,8 @@ export class GridRenderer {
 
     ctx.save();
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = checked ? "#1a73e8" : "#5f6368";
-    ctx.fillStyle = checked ? "#1a73e8" : "#ffffff";
+    ctx.strokeStyle = checked ? theme.accent : theme.checkboxBorder;
+    ctx.fillStyle = checked ? theme.accent : theme.bg;
 
     ctx.beginPath();
     ctx.moveTo(boxX + radius, boxY);
@@ -353,7 +360,7 @@ export class GridRenderer {
     ctx.stroke();
 
     if (checked) {
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = theme.checkboxCheck;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(boxX + size * 0.22, boxY + size * 0.52);
@@ -367,14 +374,15 @@ export class GridRenderer {
 
   draw(ctx: CanvasRenderingContext2D, params: DrawParams): void {
     const { scrollLeft, scrollTop, viewportWidth, viewportHeight, selection, activeCell } = params;
+    const theme = params.theme ?? DEFAULT_THEME;
 
     ctx.save();
     ctx.clearRect(0, 0, viewportWidth, viewportHeight);
-    // Explicit white background: the canvas otherwise inherits whatever is
+    // Explicit background: the canvas otherwise inherits whatever is
     // behind it (e.g. a dark page background), making cell text unreadable.
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
-    ctx.font = "13px system-ui, sans-serif";
+    ctx.font = `13px ${theme.fontFamily}`;
     ctx.textBaseline = "middle";
 
     // Auto-fit wrap-mode rows before computing anything position-dependent
@@ -384,7 +392,7 @@ export class GridRenderer {
     const visible = this.getVisibleRange(scrollLeft, scrollTop, viewportWidth, viewportHeight);
 
     // Selection fill (behind cell content)
-    ctx.fillStyle = "rgba(26, 115, 232, 0.08)";
+    ctx.fillStyle = theme.selectionFill;
     const selRect = {
       x: HEADER_WIDTH + this.getColX(selection.start.col) - scrollLeft,
       y: HEADER_HEIGHT + this.getRowY(selection.start.row) - scrollTop,
@@ -394,7 +402,7 @@ export class GridRenderer {
     ctx.fillRect(selRect.x, selRect.y, selRect.width, selRect.height);
 
     // Cell contents + gridlines
-    ctx.strokeStyle = "#e0e0e0";
+    ctx.strokeStyle = theme.gridLine;
     ctx.lineWidth = 1;
     for (let r = visible.startRow; r <= visible.endRow; r++) {
       const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
@@ -406,46 +414,61 @@ export class GridRenderer {
 
         const value = this.#dataModel.getValue(r, c);
         if (this.#validationStore?.getValidation(r, c)?.type === "checkbox") {
-          this.#drawCheckbox(ctx, value === true, x, y, rowHeight);
+          this.#drawCheckbox(ctx, theme, value === true, x, y, rowHeight);
         } else if (value !== null) {
-          this.#drawCellText(ctx, String(value), x, y, width, rowHeight, this.getColumnOverflow(c));
+          this.#drawCellText(ctx, theme, String(value), x, y, width, rowHeight, this.getColumnOverflow(c));
         }
 
         if (this.#dataModel.hasWarning(r, c)) {
-          ctx.fillStyle = "#d93025";
+          // Not colour-only: the triangle carries a "!" glyph so the
+          // warning is distinguishable without colour perception.
+          const size = Math.min(12, width, rowHeight);
+          ctx.fillStyle = theme.warning;
           ctx.beginPath();
-          ctx.moveTo(x + width - 8, y);
+          ctx.moveTo(x + width - size, y);
           ctx.lineTo(x + width, y);
-          ctx.lineTo(x + width, y + 8);
+          ctx.lineTo(x + width, y + size);
           ctx.closePath();
           ctx.fill();
+          ctx.save();
+          ctx.fillStyle = theme.warningText;
+          ctx.font = `bold ${Math.round(size * 0.7)}px ${theme.fontFamily}`;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "top";
+          ctx.fillText("!", x + width - 1, y);
+          ctx.restore();
         }
       }
     }
 
     // Active cell border
     const activeRect = this.cellRect(activeCell, scrollLeft, scrollTop);
-    ctx.strokeStyle = "#1a73e8";
+    ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 2;
     ctx.strokeRect(activeRect.x + 1, activeRect.y + 1, activeRect.width - 2, activeRect.height - 2);
 
     // Selection border (whole range)
-    ctx.strokeStyle = "#1a73e8";
+    ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 1;
     ctx.strokeRect(selRect.x + 0.5, selRect.y + 0.5, selRect.width - 1, selRect.height - 1);
 
     // Headers
-    ctx.fillStyle = "#f8f9fa";
+    ctx.fillStyle = theme.headerBg;
     ctx.fillRect(0, 0, viewportWidth, HEADER_HEIGHT);
     ctx.fillRect(0, 0, HEADER_WIDTH, viewportHeight);
-    ctx.strokeStyle = "#c4c7c5";
+    ctx.strokeStyle = theme.headerBorder;
     ctx.strokeRect(0.5, 0.5, viewportWidth - 1, HEADER_HEIGHT);
 
-    ctx.fillStyle = "#5f6368";
+    ctx.fillStyle = theme.headerText;
     ctx.textAlign = "center";
     for (let c = visible.startCol; c <= visible.endCol; c++) {
       const x = HEADER_WIDTH + this.getColX(c) - scrollLeft;
       const width = this.getColWidth(c);
+      if (c >= selection.start.col && c <= selection.end.col) {
+        ctx.fillStyle = "#d3e3fd";
+        ctx.fillRect(x, 0, width, HEADER_HEIGHT);
+        ctx.fillStyle = "#5f6368";
+      }
       ctx.strokeRect(x + 0.5, 0.5, width, HEADER_HEIGHT - 1);
       const headerText = ellipsize(ctx, this.#headers[c] ?? columnLabel(c), Math.max(0, width - CELL_PADDING_X * 2));
       ctx.fillText(headerText, x + width / 2, HEADER_HEIGHT / 2);
@@ -453,12 +476,17 @@ export class GridRenderer {
     for (let r = visible.startRow; r <= visible.endRow; r++) {
       const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
       const rowHeight = this.getRowHeight(r);
+      if (r >= selection.start.row && r <= selection.end.row) {
+        ctx.fillStyle = "#d3e3fd";
+        ctx.fillRect(0, y, HEADER_WIDTH, rowHeight);
+        ctx.fillStyle = "#5f6368";
+      }
       ctx.strokeRect(0.5, y + 0.5, HEADER_WIDTH, rowHeight);
       ctx.fillText(String(r + 1), HEADER_WIDTH / 2, y + rowHeight / 2);
     }
     ctx.textAlign = "left";
 
-    ctx.fillStyle = "#f8f9fa";
+    ctx.fillStyle = theme.headerBg;
     ctx.fillRect(0, 0, HEADER_WIDTH, HEADER_HEIGHT);
     ctx.strokeRect(0.5, 0.5, HEADER_WIDTH - 1, HEADER_HEIGHT - 1);
 
