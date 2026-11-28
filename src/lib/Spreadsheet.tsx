@@ -19,7 +19,7 @@ import { coerceValue } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
 import { parseClipboardData } from "./parseClipboard.ts";
-import { EditorOverlay, type EditorOverlayHandle } from "./EditorOverlay.tsx";
+import { EditorOverlay, type EditorOverlayHandle, type JumpTarget } from "./EditorOverlay.tsx";
 import { DropdownOverlay } from "./DropdownOverlay.tsx";
 import { FillHandle } from "./FillHandle.tsx";
 import { WarningTooltip } from "./WarningTooltip.tsx";
@@ -565,6 +565,101 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
   }
 
+  function handleCut() {
+    if (isComposingRef.current) return;
+    handleCopy();
+    handleDeleteSelection();
+  }
+
+  function handleSelectAll() {
+    if (isComposingRef.current) return;
+    selectionManager.setRange({
+      start: { row: 0, col: 0 },
+      end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+    });
+  }
+
+  function handleCollapseSelection() {
+    selectionManager.moveTo(selectionManager.focus, false);
+  }
+
+  function isEmptyCell(row: number, col: number): boolean {
+    const v = dataModel.getValue(row, col);
+    return v === null || v === undefined || v === "";
+  }
+
+  function handleJump(target: JumpTarget, extend: boolean) {
+    if (isComposingRef.current) return;
+    tabHomeColRef.current = null;
+    const focus = selectionManager.focus;
+    const lastRow = dataModel.rows - 1;
+    const lastCol = dataModel.cols - 1;
+    switch (target.kind) {
+      case "rowStart":
+        selectionManager.moveTo({ row: focus.row, col: 0 }, extend);
+        return;
+      case "rowEnd":
+        selectionManager.moveTo({ row: focus.row, col: lastCol }, extend);
+        return;
+      case "gridStart":
+        selectionManager.moveTo({ row: 0, col: 0 }, extend);
+        return;
+      case "gridEnd": {
+        // Last used cell (bottom-right of the data), like Excel's Ctrl+End.
+        let maxRow = 0;
+        let maxCol = 0;
+        for (let r = 0; r <= lastRow; r++) {
+          for (let c = 0; c <= lastCol; c++) {
+            if (!isEmptyCell(r, c)) {
+              maxRow = Math.max(maxRow, r);
+              maxCol = Math.max(maxCol, c);
+            }
+          }
+        }
+        selectionManager.moveTo({ row: maxRow, col: maxCol }, extend);
+        return;
+      }
+      case "page": {
+        const viewport = containerRef.current?.clientHeight ?? 0;
+        const rowH = Math.max(1, gridRenderer.getRowHeight(focus.row));
+        const pageRows = Math.max(1, Math.floor((viewport - HEADER_HEIGHT) / rowH) - 1);
+        selectionManager.moveBy(target.direction * pageRows, 0, extend);
+        return;
+      }
+      case "edge": {
+        // Excel's Ctrl+Arrow: from a filled cell followed by a filled one,
+        // run to the end of the contiguous block; otherwise skip to the next
+        // filled cell; with nothing ahead, go to the grid edge.
+        const { dRow, dCol } = target;
+        const inBounds = (r: number, c: number) => r >= 0 && r <= lastRow && c >= 0 && c <= lastCol;
+        let r = focus.row;
+        let c = focus.col;
+        const nextR = r + dRow;
+        const nextC = c + dCol;
+        if (!inBounds(nextR, nextC)) return;
+        if (!isEmptyCell(r, c) && !isEmptyCell(nextR, nextC)) {
+          while (inBounds(r + dRow, c + dCol) && !isEmptyCell(r + dRow, c + dCol)) {
+            r += dRow;
+            c += dCol;
+          }
+        } else {
+          r = nextR;
+          c = nextC;
+          while (inBounds(r, c) && isEmptyCell(r, c)) {
+            r += dRow;
+            c += dCol;
+          }
+          if (!inBounds(r, c)) {
+            r = dRow > 0 ? lastRow : dRow < 0 ? 0 : focus.row;
+            c = dCol > 0 ? lastCol : dCol < 0 ? 0 : focus.col;
+          }
+        }
+        selectionManager.moveTo({ row: r, col: c }, extend);
+        return;
+      }
+    }
+  }
+
   function handlePaste(clipboardData: DataTransfer) {
     if (isComposingRef.current) return;
     // Prefer the pasted ClipboardEvent's own data (which can include the
@@ -861,6 +956,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
               selectionManager.moveBy(dRow, dCol, extend);
             }}
             onCopy={handleCopy}
+            onCut={handleCut}
+            onSelectAll={handleSelectAll}
+            onCollapseSelection={handleCollapseSelection}
+            onJump={handleJump}
             onPaste={handlePaste}
             onDeleteSelection={handleDeleteSelection}
             onUndo={handleUndo}
