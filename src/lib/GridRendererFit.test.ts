@@ -36,3 +36,45 @@ it("prefitRows settles total height for rows that were never drawn", () => {
   const sum = Array.from({ length: rows }, (_, r) => g.getRowHeight(r)).reduce((a, b) => a + b, 0);
   expect(g.totalHeight()).toBe(sum);
 });
+
+function makeCtx() {
+  return {
+    font: "",
+    save() {}, restore() {}, clearRect() {}, fillRect() {}, beginPath() {}, rect() {}, clip() {}, fillText() {},
+    moveTo() {}, lineTo() {}, stroke() {}, arcTo() {}, closePath() {}, fill() {}, strokeRect() {}, translate() {}, setLineDash() {},
+    measureText: (t: string) => ({ width: t.length * 10 }),
+  } as unknown as CanvasRenderingContext2D;
+}
+const sel = { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
+const drawAt = (g: GridRenderer, c: CanvasRenderingContext2D, scrollLeft: number) =>
+  g.draw(c, { scrollLeft, scrollTop: 0, viewportWidth: 120, viewportHeight: 60, selection: sel, activeCell: { row: 0, col: 0 } });
+
+it("does not change row or total height when scrolling horizontally after pre-fit", () => {
+  const data = Array.from({ length: 30 }, () => ["a", "x".repeat(40)]);
+  const model = new DataModel(30, 2, data);
+  const g = new GridRenderer(model, [{ width: 100 }, { width: 100, overflow: "wrap" }]);
+  const c = makeCtx();
+  drawAt(g, c, 0);
+  while (g.hasPendingRowFit()) g.prefitRows(c, 5);
+  const total = g.totalHeight();
+  const h0 = g.getRowHeight(0);
+  drawAt(g, c, 0);
+  drawAt(g, c, 100);
+  expect(g.getRowHeight(0)).toBe(h0);
+  expect(g.totalHeight()).toBe(total);
+});
+
+it("resets pre-fitted heights when the last wrap column is turned off", () => {
+  const data = Array.from({ length: 30 }, () => ["x".repeat(40)]);
+  const model = new DataModel(30, 1, data);
+  const g = new GridRenderer(model, [{ width: 100, overflow: "wrap" }]);
+  const c = makeCtx();
+  const base = g.totalHeight();
+  drawAt(g, c, 0);
+  while (g.hasPendingRowFit()) g.prefitRows(c, 5);
+  expect(g.totalHeight()).toBeGreaterThan(base);
+  g.setColumnOverflow(0, "ellipsis");
+  expect(g.hasPendingRowFit()).toBe(true);
+  while (g.hasPendingRowFit()) g.prefitRows(c, 5);
+  expect(g.totalHeight()).toBe(base);
+});
