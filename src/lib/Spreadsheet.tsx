@@ -197,6 +197,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }>({ raf: null, x: 0, y: 0, tick: null });
 
   const [, bumpVersion] = useReducer((n: number) => n + 1, 0);
+  const lastOverlaySignatureRef = useRef<string>("");
   const [editing, setEditing] = useState(false);
   const [dropdownHighlight, setDropdownHighlight] = useState(-1);
   const [fillPreview, setFillPreview] = useState<CellRange | null>(null);
@@ -273,15 +274,32 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     if (!ctx) return;
     const dpr = dprRef.current;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const selection = selectionManager.getRange();
+    const activeCell = selectionManager.focus;
     gridRenderer.draw(ctx, {
       scrollLeft: scrollRef.current.left,
       scrollTop: scrollRef.current.top,
       viewportWidth: container.clientWidth,
       viewportHeight: container.clientHeight,
-      selection: selectionManager.getRange(),
-      activeCell: selectionManager.focus,
+      selection,
+      activeCell,
     });
-    bumpVersion();
+    // Overlays only need a React re-render when something that positions
+    // them changed, not on every frame.
+    const signature = [
+      scrollRef.current.left,
+      scrollRef.current.top,
+      container.clientWidth,
+      container.clientHeight,
+      gridRenderer.totalWidth(),
+      gridRenderer.totalHeight(),
+      JSON.stringify(selection),
+      JSON.stringify(activeCell),
+    ].join("|");
+    if (signature !== lastOverlaySignatureRef.current) {
+      lastOverlaySignatureRef.current = signature;
+      bumpVersion();
+    }
   }, [gridRenderer, selectionManager]);
 
   const requestRedraw = useCallback(() => {
