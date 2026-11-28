@@ -47,13 +47,15 @@ function makeCtx() {
 }
 const sel = { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
 const drawAt = (g: GridRenderer, c: CanvasRenderingContext2D, scrollLeft: number) =>
-  g.draw(c, { scrollLeft, scrollTop: 0, viewportWidth: 120, viewportHeight: 60, selection: sel, activeCell: { row: 0, col: 0 } });
+  g.draw(c, { scrollLeft, scrollTop: 0, viewportWidth: 100, viewportHeight: 60, selection: sel, activeCell: { row: 0, col: 0 } });
 
 it("does not change row or total height when scrolling horizontally after pre-fit", () => {
   const data = Array.from({ length: 30 }, () => ["a", "x".repeat(40)]);
   const model = new DataModel(30, 2, data);
-  const g = new GridRenderer(model, [{ width: 100 }, { width: 100, overflow: "wrap" }]);
+  const g = new GridRenderer(model, [{ width: 300 }, { width: 100, overflow: "wrap" }]);
   const c = makeCtx();
+  // At scroll 0 the wrap column (x=100) is outside a 100px viewport (col 0 is 300px wide).
+  expect(g.getVisibleRange(0, 0, 100, 60).endCol).toBe(0);
   drawAt(g, c, 0);
   while (g.hasPendingRowFit()) g.prefitRows(c, 5);
   const total = g.totalHeight();
@@ -75,6 +77,19 @@ it("resets pre-fitted heights when the last wrap column is turned off", () => {
   expect(g.totalHeight()).toBeGreaterThan(base);
   g.setColumnOverflow(0, "ellipsis");
   expect(g.hasPendingRowFit()).toBe(true);
+  while (g.hasPendingRowFit()) g.prefitRows(c, 5);
+  expect(g.totalHeight()).toBe(base);
+});
+
+it("resets rows enlarged only by drawing when wrap is turned off before any pre-fit", () => {
+  const data = Array.from({ length: 30 }, () => ["x".repeat(40)]);
+  const model = new DataModel(30, 1, data);
+  const g = new GridRenderer(model, [{ width: 100, overflow: "wrap" }]);
+  const c = makeCtx();
+  const base = g.totalHeight();
+  drawAt(g, c, 0);
+  expect(g.totalHeight()).toBeGreaterThan(base);
+  g.setColumnOverflow(0, "ellipsis");
   while (g.hasPendingRowFit()) g.prefitRows(c, 5);
   expect(g.totalHeight()).toBe(base);
 });

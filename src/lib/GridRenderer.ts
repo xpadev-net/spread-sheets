@@ -178,13 +178,18 @@ export class GridRenderer {
    * further right scrolls into view.
    */
   #autoFitRowHeights(ctx: CanvasRenderingContext2D, visible: VisibleRange): void {
-    // Uses every wrap column (not just visible ones) so this and the
-    // background pass agree on a row's height and scrolling horizontally
-    // never changes it.
-    const wrapCols = this.#wrapColumns();
-    for (let r = visible.startRow; r <= visible.endRow; r++) {
+    // Rows the background pass has already measured (with every wrap
+    // column) are left alone, so scrolling horizontally never changes
+    // them. Not-yet-measured rows only grow here, from the visible wrap
+    // columns — the cheap estimate that keeps the first paint fast; the
+    // background pass settles them afterwards.
+    const wrapCols: number[] = [];
+    for (let c = visible.startCol; c <= visible.endCol; c++) if (this.#overflow[c] === "wrap") wrapCols.push(c);
+    if (wrapCols.length > 0) this.#everFit = true;
+    for (let r = Math.max(visible.startRow, this.#fitCursor); r <= visible.endRow; r++) {
       if (!this.#autoRowHeight[r]) continue;
-      this.#applyRowHeight(r, this.#fitHeight(ctx, r, wrapCols));
+      const desired = this.#fitHeight(ctx, r, wrapCols);
+      if (desired > this.getRowHeight(r)) this.#applyRowHeight(r, desired);
     }
   }
 
