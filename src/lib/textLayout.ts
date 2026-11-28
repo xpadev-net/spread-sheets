@@ -51,6 +51,14 @@ const WRAP_CACHE_LIMIT = 5000;
 const wrapCache = new Map<string, readonly string[]>();
 
 function computeWrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  // Explicit line breaks (Alt+Enter in the editor, or pasted "\n") start a
+  // new paragraph, each wrapped independently.
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\r\n|\r|\n/)) lines.push(...wrapParagraph(ctx, paragraph, maxWidth));
+  return lines;
+}
+
+function wrapParagraph(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   let current = "";
   for (const ch of text) {

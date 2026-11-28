@@ -313,6 +313,16 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
         // Enter behavior rather than a text editor's.
         case "Enter":
           e.preventDefault();
+          if (e.altKey) {
+            // Alt+Enter: in-cell line break (wrap columns only — a
+            // single-line ellipsis box has nowhere to show it).
+            const el = inputRef.current;
+            if (el && overflowMode === "wrap") {
+              el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");
+              autosize();
+            }
+            return;
+          }
           props.onCommit(inputRef.current?.value ?? "", { dRow: e.shiftKey ? -1 : 1, dCol: 0 });
           resetToHidden();
           return;
