@@ -167,8 +167,8 @@ function App() {
       <Table
         head={["Prop", "Type", "Description"]}
         rows={[
-          [<C key="a">rows</C>, <C key="b">number</C>, "Row count. Fixed for the component's lifetime."],
-          [<C key="a">cols</C>, <C key="b">number</C>, "Column count. Fixed for the component's lifetime."],
+          [<C key="a">rows</C>, <C key="b">number</C>, "Row count. Changing it resizes the sheet in place (out-of-range cells are dropped and undo history is cleared)."],
+          [<C key="a">cols</C>, <C key="b">number</C>, "Column count. Changing it resizes the sheet in place (out-of-range cells are dropped and undo history is cleared)."],
           [
             <C key="a">columns?</C>,
             <C key="b">ColumnDef[]</C>,
@@ -184,7 +184,7 @@ function App() {
           [
             <C key="a">validations?</C>,
             <C key="b">{"{ range: CellRange; rule: ValidationRule }[]"}</C>,
-            "Validation rules applied at mount. Later setValidation calls (via the ref) can add/change/remove rules at runtime.",
+            "Validation rules. Applied at mount and re-applied (replacing all rules, including ones added via setValidation) whenever the array reference changes, so memoize it or define it outside the component. setValidation (via the ref) can add/change/remove rules at runtime.",
           ],
           [
             <C key="a">onChange?</C>,
