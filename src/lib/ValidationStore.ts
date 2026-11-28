@@ -162,7 +162,8 @@ export class ValidationStore {
     if (!rule) return { ok: true, mode: "warn" };
     const mode = rule.mode ?? "warn";
 
-    if (value === null) return { ok: true, mode };
+    // Blank cells pass every rule (an empty string is how many hosts store "blank").
+    if (value === null || (value === "" && rule.type !== "custom")) return { ok: true, mode };
 
     switch (rule.type) {
       case "list": {

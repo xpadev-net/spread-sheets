@@ -28,3 +28,15 @@ describe("coerceExistingEdit", () => {
     expect(coerceExistingEdit("123", "124", coerce)).toBe(124);
   });
 });
+
+describe("number rule coercion", () => {
+  it("only accepts decimal literals", () => {
+    const rule = { type: "number" } as const;
+    expect(coerceValue("0x10", rule)).toBe("0x10");
+    expect(coerceValue("0b11", rule)).toBe("0b11");
+    expect(coerceValue("Infinity", rule)).toBe("Infinity");
+    expect(coerceValue("1e3", rule)).toBe(1000);
+    expect(coerceValue("1,000.5", rule)).toBe(1000.5);
+    expect(coerceValue(".5", rule)).toBe(0.5);
+  });
+});

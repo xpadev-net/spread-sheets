@@ -1,5 +1,6 @@
 import type { CellValue, ValidationRule } from "./types.ts";
 
+const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
@@ -28,9 +29,12 @@ export function coerceValue(raw: string, rule?: ValidationRule | null): CellValu
     }
     case "number": {
       if (trimmed === "") return raw;
-      const num = Number(
-        /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed) ? trimmed.replace(/,/g, "") : trimmed,
-      );
+      const text = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed)
+        ? trimmed.replace(/,/g, "")
+        : trimmed;
+      // Number() also accepts "0x10", "0b11", "Infinity"; only decimal literals count.
+      if (!NUMBER_LITERAL.test(text)) return raw;
+      const num = Number(text);
       return Number.isFinite(num) ? num : raw;
     }
   }
