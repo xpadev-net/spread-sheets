@@ -74,6 +74,8 @@ export class GridRenderer {
   #defaultRowHeight: number;
   // Hidden rows/columns keep a zero-size slot in the offsets; the map holds
   // the size to restore on show.
+  #freezeRows = 0;
+  #freezeCols = 0;
   #hiddenCols = new Map<number, number>();
   #hiddenRows = new Map<number, number>();
   // true until the row is explicitly resized (drag or the setRowHeight
@@ -259,6 +261,7 @@ export class GridRenderer {
       this.#align.push(columns?.[c]?.align);
       this.#format.push(columns?.[c]?.format);
     }
+    this.setFrozen(this.#freezeRows, this.#freezeCols);
     this.invalidateRowFit();
   }
 
@@ -329,6 +332,11 @@ export class GridRenderer {
     for (let c = visible.startCol; c <= visible.endCol; c++)
       if (this.#overflow[c] === "wrap") wrapCols.push(c);
     if (wrapCols.length > 0) this.#everFit = true;
+    for (let r = 0; r < this.#freezeRows; r++) {
+      if (!this.#autoRowHeight[r] || this.#hiddenRows.has(r)) continue;
+      const desired = this.#fitHeight(ctx, r, wrapCols);
+      if (desired > this.getRowHeight(r)) this.#applyRowHeight(r, desired);
+    }
     for (let r = Math.max(visible.startRow, this.#fitCursor); r <= visible.endRow; r++) {
       if (!this.#autoRowHeight[r] || this.#hiddenRows.has(r)) continue;
       const desired = this.#fitHeight(ctx, r, wrapCols);
@@ -443,15 +451,56 @@ export class GridRenderer {
     return Math.min(this.#dataModel.rows - 1, offsetAt(this.#rowOffsets, y));
   }
 
+  /** Number of leading rows / columns pinned in place while scrolling. */
+  getFrozen(): { rows: number; cols: number } {
+    return { rows: this.#freezeRows, cols: this.#freezeCols };
+  }
+
+  setFrozen(rows: number, cols: number): void {
+    this.#freezeRows = Math.max(0, Math.min(rows, this.#dataModel.rows - 1));
+    this.#freezeCols = Math.max(0, Math.min(cols, this.#dataModel.cols - 1));
+  }
+
+  /** Total width of the frozen columns (0 when none). */
+  frozenWidth(): number {
+    return this.#colOffsets[this.#freezeCols] ?? 0;
+  }
+
+  frozenHeight(): number {
+    return this.#rowOffsets[this.#freezeRows] ?? 0;
+  }
+
+  /** Content-space x for a canvas x (header offset removed), undoing scroll only outside the frozen strip. */
+  #contentX(canvasX: number, scrollLeft: number): number {
+    const g = canvasX - HEADER_WIDTH;
+    return g < this.frozenWidth() ? g : g + scrollLeft;
+  }
+
+  #contentY(canvasY: number, scrollTop: number): number {
+    const g = canvasY - HEADER_HEIGHT;
+    return g < this.frozenHeight() ? g : g + scrollTop;
+  }
+
+  /** Canvas x of a column's left edge. */
+  colScreenX(col: number, scrollLeft: number): number {
+    return HEADER_WIDTH + this.getColX(col) - (col < this.#freezeCols ? 0 : scrollLeft);
+  }
+
+  rowScreenY(row: number, scrollTop: number): number {
+    return HEADER_HEIGHT + this.getRowY(row) - (row < this.#freezeRows ? 0 : scrollTop);
+  }
+
   getVisibleRange(
     scrollLeft: number,
     scrollTop: number,
     viewportWidth: number,
     viewportHeight: number,
   ): VisibleRange {
-    const startRow = Math.max(0, this.#rowAt(scrollTop));
+    // Frozen rows/cols are always drawn separately; the scrolling range
+    // starts after them (and after whatever the frozen strip covers).
+    const startRow = Math.max(this.#freezeRows, this.#rowAt(scrollTop + this.frozenHeight()));
     const endRow = Math.min(this.#dataModel.rows - 1, this.#rowAt(scrollTop + viewportHeight));
-    const startCol = Math.max(0, this.#colAt(scrollLeft));
+    const startCol = Math.max(this.#freezeCols, this.#colAt(scrollLeft + this.frozenWidth()));
     const endCol = Math.min(this.#dataModel.cols - 1, this.#colAt(scrollLeft + viewportWidth));
     return { startRow, endRow, startCol, endCol };
   }
@@ -468,8 +517,8 @@ export class GridRenderer {
     scrollTop: number,
   ): CellAddress | null {
     if (canvasX < HEADER_WIDTH || canvasY < HEADER_HEIGHT) return null;
-    const x = canvasX - HEADER_WIDTH + scrollLeft;
-    const y = canvasY - HEADER_HEIGHT + scrollTop;
+    const x = this.#contentX(canvasX, scrollLeft);
+    const y = this.#contentY(canvasY, scrollTop);
     if (x < 0 || y < 0) return null;
     const col = this.#colAt(x);
     const row = this.#rowAt(y);
@@ -486,11 +535,11 @@ export class GridRenderer {
    * the selection.
    */
   columnAtCanvasX(canvasX: number, scrollLeft: number): number {
-    return this.#colAt(Math.max(0, canvasX - HEADER_WIDTH + scrollLeft));
+    return this.#colAt(Math.max(0, this.#contentX(canvasX, scrollLeft)));
   }
 
   rowAtCanvasY(canvasY: number, scrollTop: number): number {
-    return this.#rowAt(Math.max(0, canvasY - HEADER_HEIGHT + scrollTop));
+    return this.#rowAt(Math.max(0, this.#contentY(canvasY, scrollTop)));
   }
 
   /**
@@ -518,7 +567,7 @@ export class GridRenderer {
    */
   hitTestColumnBoundary(canvasX: number, canvasY: number, scrollLeft: number): number | null {
     if (canvasY >= HEADER_HEIGHT || canvasX < HEADER_WIDTH) return null;
-    const x = canvasX - HEADER_WIDTH + scrollLeft;
+    const x = this.#contentX(canvasX, scrollLeft);
     const col = this.#colAt(x);
     for (const candidate of [col, col - 1]) {
       if (candidate < 0 || candidate >= this.#dataModel.cols) continue;
@@ -533,7 +582,7 @@ export class GridRenderer {
    */
   hitTestRowBoundary(canvasX: number, canvasY: number, scrollTop: number): number | null {
     if (canvasX >= HEADER_WIDTH || canvasY < HEADER_HEIGHT) return null;
-    const y = canvasY - HEADER_HEIGHT + scrollTop;
+    const y = this.#contentY(canvasY, scrollTop);
     const row = this.#rowAt(y);
     for (const candidate of [row, row - 1]) {
       if (candidate < 0 || candidate >= this.#dataModel.rows) continue;
@@ -545,8 +594,8 @@ export class GridRenderer {
   /** Screen-space (viewport-local, header-offset-included) rect for a cell. */
   cellRect(address: CellAddress, scrollLeft: number, scrollTop: number) {
     return {
-      x: HEADER_WIDTH + this.getColX(address.col) - scrollLeft,
-      y: HEADER_HEIGHT + this.getRowY(address.row) - scrollTop,
+      x: this.colScreenX(address.col, scrollLeft),
+      y: this.rowScreenY(address.row, scrollTop),
       width: this.getColWidth(address.col),
       height: this.getRowHeight(address.row),
     };
@@ -637,6 +686,58 @@ export class GridRenderer {
     ctx.restore();
   }
 
+  #drawCell(
+    ctx: CanvasRenderingContext2D,
+    theme: GridTheme,
+    r: number,
+    c: number,
+    x: number,
+    y: number,
+    width: number,
+    rowHeight: number,
+  ): void {
+    ctx.strokeRect(x + 0.5, y + 0.5, width, rowHeight);
+
+    const value = this.#dataModel.getValue(r, c);
+    if (this.#validationStore?.getValidation(r, c)?.type === "checkbox") {
+      this.#drawCheckbox(ctx, theme, value === true, x, y, rowHeight);
+    } else if (value !== null) {
+      const format = this.#format[c];
+      const align = this.#align[c] ?? (typeof value === "number" ? "right" : "left");
+      this.#drawCellText(
+        ctx,
+        theme,
+        format ? format(value) : String(value),
+        x,
+        y,
+        width,
+        rowHeight,
+        this.getColumnOverflow(c),
+        align,
+      );
+    }
+
+    if (this.#dataModel.hasWarning(r, c)) {
+      // Not colour-only: the triangle carries a "!" glyph so the
+      // warning is distinguishable without colour perception.
+      const size = Math.min(12, width, rowHeight);
+      ctx.fillStyle = theme.warning;
+      ctx.beginPath();
+      ctx.moveTo(x + width - size, y);
+      ctx.lineTo(x + width, y);
+      ctx.lineTo(x + width, y + size);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.fillStyle = theme.warningText;
+      ctx.font = `bold ${Math.round(size * 0.7)}px ${theme.fontFamily}`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText("!", x + width - 1, y);
+      ctx.restore();
+    }
+  }
+
   draw(ctx: CanvasRenderingContext2D, params: DrawParams): void {
     const { scrollLeft, scrollTop, viewportWidth, viewportHeight, selection, activeCell } = params;
     const theme = params.theme ?? DEFAULT_THEME;
@@ -663,8 +764,8 @@ export class GridRenderer {
     // Selection fill (behind cell content)
     ctx.fillStyle = theme.selectionFill;
     const selRect = {
-      x: HEADER_WIDTH + this.getColX(selection.start.col) - scrollLeft,
-      y: HEADER_HEIGHT + this.getRowY(selection.start.row) - scrollTop,
+      x: this.colScreenX(selection.start.col, scrollLeft),
+      y: this.rowScreenY(selection.start.row, scrollTop),
       width:
         this.getColX(selection.end.col) +
         this.getColWidth(selection.end.col) -
@@ -676,58 +777,61 @@ export class GridRenderer {
     };
     ctx.fillRect(selRect.x, selRect.y, selRect.width, selRect.height);
 
-    // Cell contents + gridlines
+    // Cell contents + gridlines. Four passes so frozen rows/columns stay put
+    // and scrolled cells are clipped away from underneath them.
     ctx.strokeStyle = theme.gridLine;
     ctx.lineWidth = 1;
-    for (let r = visible.startRow; r <= visible.endRow; r++) {
-      const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
-      const rowHeight = this.getRowHeight(r);
-      if (rowHeight === 0) continue;
-      for (let c = visible.startCol; c <= visible.endCol; c++) {
-        const x = HEADER_WIDTH + this.getColX(c) - scrollLeft;
-        const width = this.getColWidth(c);
-        if (width === 0) continue;
-        ctx.strokeRect(x + 0.5, y + 0.5, width, rowHeight);
-
-        const value = this.#dataModel.getValue(r, c);
-        if (this.#validationStore?.getValidation(r, c)?.type === "checkbox") {
-          this.#drawCheckbox(ctx, theme, value === true, x, y, rowHeight);
-        } else if (value !== null) {
-          const format = this.#format[c];
-          const align = this.#align[c] ?? (typeof value === "number" ? "right" : "left");
-          this.#drawCellText(
-            ctx,
-            theme,
-            format ? format(value) : String(value),
-            x,
-            y,
-            width,
-            rowHeight,
-            this.getColumnOverflow(c),
-            align,
-          );
-        }
-
-        if (this.#dataModel.hasWarning(r, c)) {
-          // Not colour-only: the triangle carries a "!" glyph so the
-          // warning is distinguishable without colour perception.
-          const size = Math.min(12, width, rowHeight);
-          ctx.fillStyle = theme.warning;
-          ctx.beginPath();
-          ctx.moveTo(x + width - size, y);
-          ctx.lineTo(x + width, y);
-          ctx.lineTo(x + width, y + size);
-          ctx.closePath();
-          ctx.fill();
-          ctx.save();
-          ctx.fillStyle = theme.warningText;
-          ctx.font = `bold ${Math.round(size * 0.7)}px ${theme.fontFamily}`;
-          ctx.textAlign = "right";
-          ctx.textBaseline = "top";
-          ctx.fillText("!", x + width - 1, y);
-          ctx.restore();
+    const fw = this.frozenWidth();
+    const fh = this.frozenHeight();
+    const range = (from: number, to: number): number[] =>
+      Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+    const scrolledRows = range(visible.startRow, visible.endRow);
+    const scrolledCols = range(visible.startCol, visible.endCol);
+    const frozenRows = range(0, this.#freezeRows - 1);
+    const frozenCols = range(0, this.#freezeCols - 1);
+    const passes = [
+      { rows: scrolledRows, cols: scrolledCols, frozenR: false, frozenC: false },
+      { rows: scrolledRows, cols: frozenCols, frozenR: false, frozenC: true },
+      { rows: frozenRows, cols: scrolledCols, frozenR: true, frozenC: false },
+      { rows: frozenRows, cols: frozenCols, frozenR: true, frozenC: true },
+    ];
+    for (const pass of passes) {
+      if (pass.rows.length === 0 || pass.cols.length === 0) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(
+        pass.frozenC ? HEADER_WIDTH : HEADER_WIDTH + fw,
+        pass.frozenR ? HEADER_HEIGHT : HEADER_HEIGHT + fh,
+        pass.frozenC ? fw : viewportWidth,
+        pass.frozenR ? fh : viewportHeight,
+      );
+      ctx.clip();
+      for (const r of pass.rows) {
+        const y = this.rowScreenY(r, scrollTop);
+        const rowHeight = this.getRowHeight(r);
+        if (rowHeight === 0) continue;
+        for (const c of pass.cols) {
+          const width = this.getColWidth(c);
+          if (width === 0) continue;
+          this.#drawCell(ctx, theme, r, c, this.colScreenX(c, scrollLeft), y, width, rowHeight);
         }
       }
+      ctx.restore();
+    }
+    if (fw > 0 || fh > 0) {
+      ctx.strokeStyle = theme.headerBorder;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (fw > 0) {
+        ctx.moveTo(HEADER_WIDTH + fw, HEADER_HEIGHT);
+        ctx.lineTo(HEADER_WIDTH + fw, viewportHeight);
+      }
+      if (fh > 0) {
+        ctx.moveTo(HEADER_WIDTH, HEADER_HEIGHT + fh);
+        ctx.lineTo(viewportWidth, HEADER_HEIGHT + fh);
+      }
+      ctx.stroke();
+      ctx.lineWidth = 1;
     }
 
     // Active cell border
@@ -750,37 +854,59 @@ export class GridRenderer {
 
     ctx.fillStyle = theme.headerText;
     ctx.textAlign = "center";
-    for (let c = visible.startCol; c <= visible.endCol; c++) {
-      const x = HEADER_WIDTH + this.getColX(c) - scrollLeft;
-      const width = this.getColWidth(c);
-      if (width === 0) continue;
-      const selected = c >= selection.start.col && c <= selection.end.col;
-      if (selected) {
-        ctx.fillStyle = theme.headerSelectedBg;
-        ctx.fillRect(x, 0, width, HEADER_HEIGHT);
+    const headerCols = [
+      { cols: scrolledCols, x0: HEADER_WIDTH + fw, w: viewportWidth },
+      { cols: frozenCols, x0: HEADER_WIDTH, w: fw },
+    ];
+    const headerRows = [
+      { rows: scrolledRows, y0: HEADER_HEIGHT + fh, h: viewportHeight },
+      { rows: frozenRows, y0: HEADER_HEIGHT, h: fh },
+    ];
+    for (const group of headerCols) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(group.x0, 0, group.w, HEADER_HEIGHT);
+      ctx.clip();
+      for (const c of group.cols) {
+        const x = this.colScreenX(c, scrollLeft);
+        const width = this.getColWidth(c);
+        if (width === 0) continue;
+        const selected = c >= selection.start.col && c <= selection.end.col;
+        if (selected) {
+          ctx.fillStyle = theme.headerSelectedBg;
+          ctx.fillRect(x, 0, width, HEADER_HEIGHT);
+        }
+        // Set explicitly each time so a selected header's colour can't leak into the next one.
+        ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
+        ctx.strokeRect(x + 0.5, 0.5, width, HEADER_HEIGHT - 1);
+        const headerText = ellipsize(
+          ctx,
+          this.#headers[c] ?? columnLabel(c),
+          Math.max(0, width - CELL_PADDING_X * 2),
+        );
+        ctx.fillText(headerText, x + width / 2, HEADER_HEIGHT / 2);
       }
-      // Set explicitly each time so a selected header's colour can't leak into the next one.
-      ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
-      ctx.strokeRect(x + 0.5, 0.5, width, HEADER_HEIGHT - 1);
-      const headerText = ellipsize(
-        ctx,
-        this.#headers[c] ?? columnLabel(c),
-        Math.max(0, width - CELL_PADDING_X * 2),
-      );
-      ctx.fillText(headerText, x + width / 2, HEADER_HEIGHT / 2);
+      ctx.restore();
     }
-    for (let r = visible.startRow; r <= visible.endRow; r++) {
-      const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
-      const rowHeight = this.getRowHeight(r);
-      if (rowHeight === 0) continue;
-      const selected = r >= selection.start.row && r <= selection.end.row;
-      if (selected) {
-        ctx.fillStyle = theme.headerSelectedBg;
-        ctx.fillRect(0, y, HEADER_WIDTH, rowHeight);
+    for (const group of headerRows) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, group.y0, HEADER_WIDTH, group.h);
+      ctx.clip();
+      for (const r of group.rows) {
+        const y = this.rowScreenY(r, scrollTop);
+        const rowHeight = this.getRowHeight(r);
+        if (rowHeight === 0) continue;
+        const selected = r >= selection.start.row && r <= selection.end.row;
+        if (selected) {
+          ctx.fillStyle = theme.headerSelectedBg;
+          ctx.fillRect(0, y, HEADER_WIDTH, rowHeight);
+        }
+        ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
+        ctx.strokeRect(0.5, y + 0.5, HEADER_WIDTH, rowHeight);
+        ctx.fillText(String(r + 1), HEADER_WIDTH / 2, y + rowHeight / 2);
       }
-      ctx.fillStyle = selected ? theme.headerSelectedText : theme.headerText;
-      ctx.strokeRect(0.5, y + 0.5, HEADER_WIDTH, rowHeight);
-      ctx.fillText(String(r + 1), HEADER_WIDTH / 2, y + rowHeight / 2);
+      ctx.restore();
     }
     ctx.textAlign = "left";
 
