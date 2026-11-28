@@ -546,7 +546,26 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     commitCells([{ address, value: current !== true, source: "edit" }]);
   }
 
+  // Touch taps are deferred to pointerup so a scroll gesture (which the
+  // browser handles natively via touch-action: pan-x pan-y) never selects
+  // cells or toggles checkboxes.
+  const touchTapRef = useRef<{ id: number; x: number; y: number } | null>(null);
+
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    // Only the primary button acts; right/middle clicks must not select,
+    // toggle checkboxes or start resizes (leave the context menu alone).
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "touch") {
+      // Cancel the compat mousedown (it would blur the focus catcher);
+      // native panning is governed by touch-action, not this.
+      e.preventDefault();
+      touchTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      return;
+    }
+    startPointerAction(e);
+  }
+
+  function startPointerAction(e: React.PointerEvent<HTMLCanvasElement>) {
     // preventDefault() first, always — even when frozen, this stops the
     // browser's native mousedown-blur from stealing focus off the editor
     // input and interrupting an in-progress composition.
@@ -700,6 +719,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function handleCanvasPointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
+    const tap = touchTapRef.current;
+    if (tap && tap.id === e.pointerId) {
+      touchTapRef.current = null;
+      if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
+        startPointerAction(e);
+        // A tap is not a drag: end any resize/drag the action began.
+        resizingRef.current = null;
+        dragSelectingRef.current = false;
+        stopAutoScroll();
+        canvasRef.current?.releasePointerCapture(e.pointerId);
+      }
+      return;
+    }
     const resize = resizingRef.current;
     if (resize) {
       resizingRef.current = null;
@@ -1172,6 +1204,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={() => {
+              touchTapRef.current = null;
+            }}
             onPointerLeave={handleCanvasPointerLeave}
             onDoubleClick={handleCanvasDoubleClick}
           />
