@@ -113,6 +113,16 @@ export type ColumnDef = {
   header?: string;
   /** Overflow behavior for text wider than the column. Defaults to 'ellipsis'. */
   overflow?: TextOverflowMode;
+  /**
+   * Horizontal text alignment. When unset, numbers are right-aligned and
+   * everything else left-aligned.
+   */
+  align?: "left" | "center" | "right";
+  /**
+   * Display-only formatter (e.g. thousands separators, fixed decimals). The
+   * stored value, the editor text and copy/paste still use the raw value.
+   */
+  format?: (value: CellValue) => string;
 };
 
 export function normalizeRange(range: CellRange): CellRange {
