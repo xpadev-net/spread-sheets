@@ -82,6 +82,10 @@ export type SpreadsheetProps = {
    * next render agrees. Undo history is cleared by structural changes.
    */
   onStructureChange?: (e: StructureChangeEvent) => void;
+  /** Number of leading rows kept in place while scrolling. Defaults to 0. */
+  freezeRows?: number;
+  /** Number of leading columns kept in place while scrolling. Defaults to 0. */
+  freezeCols?: number;
   /** Fires once when a drag-resize of a column ends, if the width changed. */
   onColumnResize?: (e: { col: number; width: number }) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
@@ -145,6 +149,9 @@ export type SpreadsheetHandle = {
   setSelection: (range: CellRange) => void;
   /** Scrolls the minimum amount needed to bring the cell fully into view. */
   scrollToCell: (row: number, col: number) => void;
+  /** Pins the first `rows` rows / `cols` columns in place while scrolling. */
+  setFrozen: (rows: number, cols: number) => void;
+  getFrozen: () => { rows: number; cols: number };
   getColumnWidth: (col: number) => number;
   setColumnWidth: (col: number, width: number) => void;
   getRowHeight: (row: number) => number;
@@ -240,6 +247,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       onRowResize,
       onContextMenu,
       onStructureChange,
+      freezeRows = 0,
+      freezeCols = 0,
       autoFocus = true,
       fillSingleNumber,
       validateOnLoad = true,
@@ -537,10 +546,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         const top = gridRenderer.getRowY(row);
         const bottom = top + gridRenderer.getRowHeight(row);
         let { left: sl, top: st } = scrollRef.current;
-        if (left < sl) sl = left;
-        else if (right > sl + viewW) sl = Math.max(0, right - viewW);
-        if (top < st) st = top;
-        else if (bottom > st + viewH) st = Math.max(0, bottom - viewH);
+        // Frozen rows/columns never scroll and cover the leading strip of the
+        // viewport, so scrolled cells must clear that strip.
+        const frozen = gridRenderer.getEffectiveFrozen();
+        const fw = gridRenderer.frozenWidth();
+        const fh = gridRenderer.frozenHeight();
+        if (col >= frozen.cols) {
+          if (left < sl + fw) sl = Math.max(0, left - fw);
+          else if (right > sl + viewW) sl = Math.max(0, right - viewW);
+        }
+        if (row >= frozen.rows) {
+          if (top < st + fh) st = Math.max(0, top - fh);
+          else if (bottom > st + viewH) st = Math.max(0, bottom - viewH);
+        }
         if (sl === scrollRef.current.left && st === scrollRef.current.top) return;
         container.scrollLeft = sl;
         container.scrollTop = st;
@@ -733,6 +751,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       gridRenderer.reconfigure(columns);
       drawNow();
     }, [rows, cols, columns, dataModel, selectionManager, gridRenderer, history, drawNow]);
+
+    // Frozen rows/columns follow their props (also on mount). Runtime
+    // `setFrozen()` calls are overwritten when these props change.
+    useLayoutEffect(() => {
+      gridRenderer.setFrozen(freezeRows, freezeCols);
+      drawNow();
+    }, [freezeRows, freezeCols, gridRenderer, drawNow]);
 
     // `align` / `format` are presentation only: apply them on every `columns`
     // change without the geometry reset above (which would drop runtime resizes).
@@ -1647,6 +1672,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         getColumnOverflow(col) {
           return gridRenderer.getColumnOverflow(col);
         },
+        setFrozen(frozenRows, frozenCols) {
+          gridRenderer.setFrozen(frozenRows, frozenCols);
+          requestRedraw();
+        },
+        getFrozen() {
+          return gridRenderer.getFrozen();
+        },
         setColumnHidden(col, hidden) {
           gridRenderer.setColumnHidden(col, hidden);
           requestRedraw();
@@ -1724,16 +1756,22 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
 
     const fillCorner = {
       x:
-        HEADER_WIDTH +
-        gridRenderer.getColX(selection.end.col) +
-        gridRenderer.getColWidth(selection.end.col) -
-        scrollLeft,
+        gridRenderer.colScreenX(selection.end.col, scrollLeft) +
+        gridRenderer.getColWidth(selection.end.col),
       y:
-        HEADER_HEIGHT +
-        gridRenderer.getRowY(selection.end.row) +
-        gridRenderer.getRowHeight(selection.end.row) -
-        scrollTop,
+        gridRenderer.rowScreenY(selection.end.row, scrollTop) +
+        gridRenderer.getRowHeight(selection.end.row),
     };
+
+    // The handle is a DOM control above the canvas: hide it when the
+    // selection's corner is scrolled out underneath a frozen strip, or a
+    // drag from it would act on cells the user can't see.
+    const effFrozen = gridRenderer.getEffectiveFrozen();
+    const fillHidden =
+      (selection.end.col >= effFrozen.cols &&
+        fillCorner.x <= HEADER_WIDTH + gridRenderer.frozenWidth()) ||
+      (selection.end.row >= effFrozen.rows &&
+        fillCorner.y <= HEADER_HEIGHT + gridRenderer.frozenHeight());
 
     let fillPreviewStyle: React.CSSProperties | null = null;
     if (fillPreview) {
@@ -1920,7 +1958,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
                   }
                 }}
               />
-              {!editing && (
+              {!editing && !fillHidden && (
                 <FillHandle
                   onContextMenu={handleCanvasContextMenu}
                   corner={fillCorner}

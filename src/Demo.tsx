@@ -84,6 +84,8 @@ export function Demo() {
       <div style={{ flex: 1, minHeight: 0, border: "1px solid #dadce0", borderRadius: 4 }}>
         <Spreadsheet
           ref={sheetRef}
+          freezeRows={1}
+          freezeCols={1}
           rows={ROWS}
           cols={COLS}
           initialData={initialData}
