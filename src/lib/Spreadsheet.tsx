@@ -171,6 +171,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const tabHomeColRef = useRef<number | null>(null);
   const scrollRef = useRef({ left: 0, top: 0 });
   const dprRef = useRef(1);
+  const listOptionsCacheRef = useRef<{ rule: ValidationRule; row: number; col: number; options: string[] } | null>(null);
   const dragSelectingRef = useRef(false);
   // What a drag-select extends: a plain cell range, or a header drag that
   // extends whole columns/rows regardless of where the pointer strays.
@@ -421,7 +422,25 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     applySize();
     const observer = new ResizeObserver(applySize);
     observer.observe(container);
-    return () => observer.disconnect();
+
+    // ResizeObserver doesn't fire when devicePixelRatio changes (browser
+    // zoom, moving between monitors), so watch the resolution media query
+    // and re-arm it for the new ratio each time it fires.
+    let mql: MediaQueryList | null = null;
+    function watchDpr() {
+      mql = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      mql.addEventListener("change", onDprChange, { once: true });
+    }
+    function onDprChange() {
+      applySize();
+      watchDpr();
+    }
+    watchDpr();
+
+    return () => {
+      observer.disconnect();
+      mql?.removeEventListener("change", onDprChange);
+    };
   }, [requestRedraw]);
 
   useEffect(() => {
@@ -912,7 +931,21 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const activeRule = validationStore.getValidation(selectionManager.focus.row, selectionManager.focus.col);
   const isListEditing = editing && activeRule?.type === "list";
   const isMultiListEditing = isListEditing && activeRule.multiple === true;
-  const allListOptions = isListEditing ? (validationStore.getListOptions(selectionManager.focus, activeRule) ?? []) : [];
+  // Function-valued options can be expensive, so evaluate once per edit
+  // session (rule + cell) instead of on every keystroke-driven render.
+  let allListOptions: string[] = [];
+  if (isListEditing) {
+    const { row, col } = selectionManager.focus;
+    const cached = listOptionsCacheRef.current;
+    if (cached && cached.rule === activeRule && cached.row === row && cached.col === col) {
+      allListOptions = cached.options;
+    } else {
+      allListOptions = validationStore.getListOptions(selectionManager.focus, activeRule) ?? [];
+      listOptionsCacheRef.current = { rule: activeRule, row, col, options: allListOptions };
+    }
+  } else {
+    listOptionsCacheRef.current = null;
+  }
   // Multi-select filters by the trailing token currently being typed (not
   // the whole comma-list) so already-confirmed picks don't hide the rest
   // of the options; single-select filters by the whole typed text.
