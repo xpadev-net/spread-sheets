@@ -6,6 +6,8 @@ const HIT_SIZE = 24;
 const HANDLE_SIZE = 7;
 
 export type FillHandleProps = {
+  /** The handle's hit area overlaps neighbouring cells: forward its context menu to the grid's. */
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
   /** Bottom-right corner of the selection's bounding box, in viewport-local pixels. */
   corner: { x: number; y: number };
   selection: CellRange;
@@ -125,6 +127,7 @@ export function FillHandle(props: FillHandleProps) {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onContextMenu={props.onContextMenu}
     >
       <div
         style={{

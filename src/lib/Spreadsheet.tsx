@@ -696,22 +696,34 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const touchTapRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchDragActiveRef = useRef(false);
-  const longPressOriginRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number; moved: boolean; prevRange: CellRange } | null>(null);
 
-  function fireContextMenu(clientX: number, clientY: number, pointerType: string) {
+  function fireContextMenu(clientX: number, clientY: number, pointerType: string, restoreRange?: CellRange) {
     const cb = callbacksRef.current.onContextMenu;
-    if (!cb) return;
-    const address = toCellAddress(clientX, clientY);
+    // Never move the selection mid-composition: the editor commits to it.
+    if (!cb || isComposingRef.current) return;
+    // Only report a cell for coordinates inside the sheet (hit tests clamp,
+    // so blank space beyond the last row/column would otherwise map to an edge cell).
+    const local = toCanvasLocal(clientX, clientY);
+    const inSheet =
+      !!local &&
+      local.x >= HEADER_WIDTH &&
+      local.y >= HEADER_HEIGHT &&
+      local.x - HEADER_WIDTH + scrollRef.current.left < gridRenderer.totalWidth() &&
+      local.y - HEADER_HEIGHT + scrollRef.current.top < gridRenderer.totalHeight();
+    const address = inSheet ? toCellAddress(clientX, clientY) : null;
     if (address) {
-      const r = selectionManager.getRange();
-      const inside =
+      const inRange = (r: CellRange) =>
         address.row >= r.start.row && address.row <= r.end.row && address.col >= r.start.col && address.col <= r.end.col;
-      if (!inside) selectionManager.moveTo(address, false);
+      // A long press already collapsed the selection to the pressed cell;
+      // put a previous range back if the press landed inside it.
+      if (restoreRange && inRange(restoreRange)) selectionManager.setRange(restoreRange);
+      else if (!inRange(selectionManager.getRange())) selectionManager.moveTo(address, false);
     }
     cb({ address, clientX, clientY, pointerType });
   }
 
-  function handleCanvasContextMenu(e: React.MouseEvent<HTMLCanvasElement>) {
+  function handleCanvasContextMenu(e: React.MouseEvent<Element>) {
     if (!callbacksRef.current.onContextMenu) return; // keep the native menu
     e.preventDefault();
     // Touch long presses are reported on release (see pointerup), so skip
@@ -754,7 +766,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         longPressTimerRef.current = null;
         touchTapRef.current = null;
         touchDragActiveRef.current = true;
-        longPressOriginRef.current = { x: like.clientX, y: like.clientY, moved: false };
+        longPressOriginRef.current = {
+          x: like.clientX,
+          y: like.clientY,
+          moved: false,
+          prevRange: selectionManager.getRange(),
+        };
         navigator.vibrate?.(10);
         startPointerAction(like);
       }, LONG_PRESS_MS);
@@ -933,7 +950,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     longPressOriginRef.current = null;
     if (wasTouchDrag) {
       // A long press released without dragging is a context-menu gesture.
-      if (origin && !origin.moved && !resizingRef.current) fireContextMenu(e.clientX, e.clientY, "touch");
+      if (origin && !origin.moved && !resizingRef.current?.moved) {
+        resizingRef.current = null;
+        fireContextMenu(e.clientX, e.clientY, "touch", origin.prevRange);
+      }
       // then fall through to the shared drag/resize finish below
     } else if (tap && tap.id === e.pointerId) {
       if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
@@ -1567,6 +1587,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           />
           {!editing && (
             <FillHandle
+              onContextMenu={handleCanvasContextMenu}
               corner={fillCorner}
               selection={selection}
               isComposingRef={isComposingRef}
