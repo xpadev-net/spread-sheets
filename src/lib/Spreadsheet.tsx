@@ -1281,10 +1281,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       if (isComposingRef.current) return;
       const range = selectionManager.getRange();
       const pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
-      for (let r = range.start.row; r <= range.end.row; r++) {
-        for (let c = range.start.col; c <= range.end.col; c++) {
-          pairs.push({ address: { row: r, col: c }, value: null, source: "edit" });
-        }
+      // Only populated cells can change; skip the (possibly huge) empty rest.
+      for (const address of dataModel.getNonEmptyAddresses(range)) {
+        pairs.push({ address, value: null, source: "edit" });
       }
       commitCells(pairs);
     }
@@ -1362,16 +1361,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           return;
         case "gridEnd": {
           // Last used cell (bottom-right of the data), like Excel's Ctrl+End.
-          let maxRow = 0;
-          let maxCol = 0;
-          for (let r = 0; r <= lastRow; r++) {
-            for (let c = 0; c <= lastCol; c++) {
-              if (!isEmptyCell(r, c)) {
-                maxRow = Math.max(maxRow, r);
-                maxCol = Math.max(maxCol, c);
-              }
-            }
-          }
+          const used = dataModel.getUsedExtent();
+          const maxRow = used?.row ?? 0;
+          const maxCol = used?.col ?? 0;
           moveSnapped(maxRow, maxCol, -1, -1);
           return;
         }
