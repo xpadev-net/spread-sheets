@@ -232,6 +232,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const requestRedrawRef = useRef<() => void>(() => {});
   const listOptionsCacheRef = useRef<{ rule: ValidationRule; row: number; col: number; options: string[] } | null>(null);
   const dragSelectingRef = useRef(false);
+  // True while a drag move updates the selection: the edge auto-scroll owns
+  // scrolling then, so following the active cell must not also snap-scroll
+  // (that made the view jump a whole cell per frame, ignoring the ramp).
+  const suppressFollowRef = useRef(false);
   // What a drag-select extends: a plain cell range, or a header drag that
   // extends whole columns/rows regardless of where the pointer strays.
   const dragModeRef = useRef<"cell" | "col" | "row">("cell");
@@ -489,7 +493,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const offSel = selectionManager.onChange((range) => {
       // Follow the active cell — except during a header drag, where the
       // focus is the far corner of a whole-column/row selection.
-      if (!(dragSelectingRef.current && dragModeRef.current !== "cell")) {
+      if (!suppressFollowRef.current && !(dragSelectingRef.current && dragModeRef.current !== "cell")) {
         scrollToCell(selectionManager.focus.row, selectionManager.focus.col);
       }
       requestRedraw();
@@ -810,6 +814,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function updateDragSelection(clientX: number, clientY: number) {
+    suppressFollowRef.current = true;
+    try {
+      applyDragSelection(clientX, clientY);
+    } finally {
+      suppressFollowRef.current = false;
+    }
+  }
+
+  function applyDragSelection(clientX: number, clientY: number) {
     if (isComposingRef.current) return;
     const local = toCanvasLocal(clientX, clientY);
     if (!local) return;
