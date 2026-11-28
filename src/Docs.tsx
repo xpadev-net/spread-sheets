@@ -192,6 +192,11 @@ function App() {
             "Fires on every committed cell write, from any source.",
           ],
           [
+            <C key="a">rejectBehavior?</C>,
+            <C key="b">{'"discard" | "keep-editing"'}</C>,
+            "What Enter/Tab does with a value a reject-mode rule refuses. discard (default) closes the editor and keeps the old value; keep-editing leaves it open with the rule's message shown (Escape reverts). Blur/click-away commits still discard.",
+          ],
+          [
             <C key="a">onChangeBatch?</C>,
             <C key="b">{"(events: CellChangeEvent[]) => void"}</C>,
             "Fires once per operation (paste, fill, delete, setRangeValues, undo/redo, …) with every cell change it committed, after the per-cell onChange calls. Not fired when nothing changed.",

@@ -59,6 +59,13 @@ export type SpreadsheetProps = {
    * `onChange` calls. Not fired when nothing changed.
    */
   onChangeBatch?: (events: CellChangeEvent[]) => void;
+  /**
+   * What happens to the edit box when Enter/Tab commits a value a `reject`
+   * rule refuses. "discard" (default) closes it and keeps the old value;
+   * "keep-editing" leaves it open on the cell with the rule's message shown,
+   * so the user can fix the input or press Escape to revert.
+   */
+  rejectBehavior?: "discard" | "keep-editing";
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
   /**
@@ -102,6 +109,19 @@ export type SpreadsheetHandle = {
 };
 
 /** Auto-scroll speed (px/frame) grows with how far the pointer is past the edge, up to this cap. */
+const LONG_PRESS_MS = 450;
+
+/** The slice of a pointer event the press handler needs (also built for long presses). */
+type PointerLike = {
+  clientX: number;
+  clientY: number;
+  pointerId: number;
+  shiftKey: boolean;
+  /** Start a selection without side effects such as toggling a checkbox. */
+  selectionOnly?: boolean;
+  preventDefault(): void;
+};
+
 const AUTO_SCROLL_MAX_SPEED = 30;
 /** Pixels past the viewport edge at which auto-scroll reaches full speed. */
 const AUTO_SCROLL_RAMP = 100;
@@ -148,13 +168,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true, rejectBehavior = "discard" } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
   const activeCellId = `${idPrefix}-active-cell`;
   const listboxId = `${idPrefix}-listbox`;
   const tooltipId = `${idPrefix}-warning`;
+  const rejectionId = `${idPrefix}-rejection`;
   const optionId = (index: number) => `${idPrefix}-option-${index}`;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
@@ -244,6 +265,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // Drives dropdown filtering — mirrors the editor's live text without
   // making the (IME-critical, uncontrolled) editor value itself controlled.
   const [filterText, setFilterText] = useState("");
+  // Set while a "keep-editing" reject leaves the editor open on a refused value.
+  const [editRejection, setEditRejection] = useState<{ address: CellAddress; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!editing) setEditRejection(null);
+  }, [editing]);
 
   const commitCtx = useMemo(
     () => ({
@@ -418,7 +445,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
    * caller can re-evaluate what is under the pointer.
    */
   const startAutoScroll = useCallback(
-    (tick: (clientX: number, clientY: number) => void) => {
+    (tick: (clientX: number, clientY: number) => void, axis: "x" | "y" | "both" = "both") => {
       const a = autoScrollRef.current;
       a.tick = tick;
       if (a.raf != null) return;
@@ -434,9 +461,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         const y = a.y - bounds.top;
         let dx = 0;
         let dy = 0;
-        if (x < HEADER_WIDTH) dx = autoScrollSpeed(x - HEADER_WIDTH);
+        if (axis === "y") dx = 0;
+        else if (x < HEADER_WIDTH) dx = autoScrollSpeed(x - HEADER_WIDTH);
         else if (x > container.clientWidth) dx = autoScrollSpeed(x - container.clientWidth);
-        if (y < HEADER_HEIGHT) dy = autoScrollSpeed(y - HEADER_HEIGHT);
+        if (axis === "x") dy = 0;
+        else if (y < HEADER_HEIGHT) dy = autoScrollSpeed(y - HEADER_HEIGHT);
         else if (y > container.clientHeight) dy = autoScrollSpeed(y - container.clientHeight);
         if (dx !== 0 || dy !== 0) {
           container.scrollLeft += dx;
@@ -523,6 +552,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     container.addEventListener("scroll", handleScroll, { passive: true });
     return () => container.removeEventListener("scroll", handleScroll);
   }, [requestRedraw]);
+
+  // After a long press turns a touch into a drag, stop the browser from
+  // panning under the finger. React's touchmove is passive, so this needs a
+  // native non-passive listener (cancelable because no pan has started yet).
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    function onTouchMove(ev: TouchEvent) {
+      if (touchDragActiveRef.current && ev.cancelable) ev.preventDefault();
+    }
+    canvas.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => canvas.removeEventListener("touchmove", onTouchMove);
+  }, []);
 
   // The canvas can't react to CSS media queries on its own, so repaint when
   // the colour scheme / high-contrast mode flips.
@@ -621,6 +663,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const value = editorRef.current?.getValue() ?? "";
     const address = selectionManager.focus;
     commitCells([{ address, value: coerceEditValue(address, value), source: "edit" }]);
+    // A rejected keep-editing draft (or any leftover text) must not leak into
+    // the next cell's edit, since the same textarea catches keystrokes.
+    editorRef.current?.reset();
     setEditing(false);
   }
 
@@ -632,7 +677,23 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // Touch taps are deferred to pointerup so a scroll gesture (which the
   // browser handles natively via touch-action: pan-x pan-y) never selects
   // cells or toggles checkboxes.
+  // A long press (without moving) switches the touch into the same drag
+  // gesture a mouse press starts: range selection, header selection or a
+  // row/column border resize.
   const touchTapRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchDragActiveRef = useRef(false);
+
+  function clearLongPress() {
+    if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = null;
+  }
+
+  function endTouchGesture() {
+    clearLongPress();
+    touchTapRef.current = null;
+    touchDragActiveRef.current = false;
+  }
 
   function handleCanvasPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     // Only the primary button acts; right/middle clicks must not select,
@@ -643,12 +704,28 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       // native panning is governed by touch-action, not this.
       e.preventDefault();
       touchTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      const like: PointerLike = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        pointerId: e.pointerId,
+        shiftKey: false,
+        selectionOnly: true,
+        preventDefault() {},
+      };
+      clearLongPress();
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        touchTapRef.current = null;
+        touchDragActiveRef.current = true;
+        navigator.vibrate?.(10);
+        startPointerAction(like);
+      }, LONG_PRESS_MS);
       return;
     }
     startPointerAction(e);
   }
 
-  function startPointerAction(e: React.PointerEvent<HTMLCanvasElement>) {
+  function startPointerAction(e: PointerLike) {
     // preventDefault() first, always — even when frozen, this stops the
     // browser's native mousedown-blur from stealing focus off the editor
     // input and interrupting an in-progress composition.
@@ -695,7 +772,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       dragModeRef.current = headerHit.type;
       autoScrollRef.current.x = e.clientX;
       autoScrollRef.current.y = e.clientY;
-      startAutoScroll(updateDragSelection);
+      // A column header drag only extends horizontally, a row header vertically.
+      startAutoScroll(updateDragSelection, headerHit.type === "col" ? "x" : "y");
       if (headerHit.type === "col") {
         const anchorCol = e.shiftKey ? selectionManager.anchor.col : headerHit.index;
         selectionManager.setRange({
@@ -725,7 +803,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     autoScrollRef.current.y = e.clientY;
     startAutoScroll(updateDragSelection);
     selectionManager.moveTo(address, e.shiftKey);
-    if (!e.shiftKey && validationStore.getValidation(address.row, address.col)?.type === "checkbox") {
+    if (!e.selectionOnly && !e.shiftKey && validationStore.getValidation(address.row, address.col)?.type === "checkbox") {
       toggleCheckbox(address);
     }
     editorRef.current?.focusCatcher();
@@ -761,6 +839,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function handleCanvasPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    const tap = touchTapRef.current;
+    if (tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= 10) {
+      clearLongPress(); // moving: it's a scroll, not a long press
+    }
     const resize = resizingRef.current;
     if (resize) {
       resize.moved = true;
@@ -802,9 +884,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function handleCanvasPointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
+    const wasTouchDrag = touchDragActiveRef.current;
     const tap = touchTapRef.current;
-    if (tap && tap.id === e.pointerId) {
-      touchTapRef.current = null;
+    endTouchGesture();
+    if (wasTouchDrag) {
+      // fall through to the shared drag/resize finish below
+    } else if (tap && tap.id === e.pointerId) {
       if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
         startPointerAction(e);
         // A tap is not a drag: end any resize/drag the action began.
@@ -1328,7 +1413,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
             onPointerCancel={() => {
-              touchTapRef.current = null;
+              endTouchGesture();
+              dragSelectingRef.current = false;
+              resizingRef.current = null;
+              stopAutoScroll();
             }}
             onPointerLeave={handleCanvasPointerLeave}
             onDoubleClick={handleCanvasDoubleClick}
@@ -1358,7 +1446,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             activeDescendantId={activeCellId}
             listboxId={showDropdown ? listboxId : undefined}
             highlightedOptionId={showDropdown && dropdownHighlight >= 0 ? optionId(dropdownHighlight) : undefined}
-            describedById={warningRect && warningMessage ? tooltipId : undefined}
+            describedById={editRejection ? rejectionId : warningRect && warningMessage ? tooltipId : undefined}
             rect={activeCellRect}
             editing={editing}
             overflowMode={gridRenderer.getColumnOverflow(activeCell.col)}
@@ -1373,7 +1461,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onToggleCheckbox={() => toggleCheckbox(selectionManager.focus)}
             onCommit={(value, moveDelta) => {
               const address = selectionManager.focus;
-              commitCells([{ address, value: coerceEditValue(address, value), source: "edit" }]);
+              const coerced = coerceEditValue(address, value);
+              const { rejected } = commitCells([{ address, value: coerced, source: "edit" }]);
+              if (rejected.length > 0 && moveDelta && rejectBehavior === "keep-editing") {
+                setEditRejection({
+                  address,
+                  message: validationStore.evaluate(address, coerced).message ?? "Invalid value",
+                });
+                return false;
+              }
+              setEditRejection(null);
               setEditing(false);
               if (moveDelta) {
                 if (moveDelta.dCol !== 0) {
@@ -1391,6 +1488,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
               editorRef.current?.focusCatcher();
             }}
             onCancel={() => {
+              setEditRejection(null);
               setEditing(false);
               editorRef.current?.focusCatcher();
             }}
@@ -1450,6 +1548,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             />
           )}
           {fillPreviewStyle && <div style={fillPreviewStyle} />}
+          {editing && editRejection && (
+            <WarningTooltip
+              id={rejectionId}
+              role="alert"
+              rect={gridRenderer.cellRect(editRejection.address, scrollLeft, scrollTop)}
+              message={editRejection.message}
+            />
+          )}
           {warningRect && warningMessage && <WarningTooltip id={tooltipId} rect={warningRect} message={warningMessage} />}
           </div>
         </div>

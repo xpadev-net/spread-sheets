@@ -68,6 +68,8 @@ export type EditorOverlayHandle = {
   /** Sets the DOM value directly (edit-existing mode) without touching React state or calling .focus(). */
   beginExisting: (value: string) => void;
   getValue: () => string;
+  /** Clears the draft and collapses the box, as after a normal commit. */
+  reset: () => void;
 };
 
 export type EditorOverlayProps = {
@@ -92,7 +94,8 @@ export type EditorOverlayProps = {
   /** Enter/F2 pressed while not editing — parent should read the cell's existing value and call beginExisting(). */
   onBeginExisting: () => void;
   /** Enter/Tab/outside commit while editing. moveDelta is null for outside-commit (stay put). */
-  onCommit: (value: string, moveDelta: MoveDelta) => void;
+  /** Return `false` from an Enter/Tab commit to keep the editor open (e.g. a rejected value). */
+  onCommit: (value: string, moveDelta: MoveDelta) => boolean | void;
   /** Escape while editing — discard without writing. */
   onCancel: () => void;
   /**
@@ -187,6 +190,9 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
       },
       getValue() {
         return inputRef.current?.value ?? "";
+      },
+      reset() {
+        resetToHidden();
       },
     }));
 
@@ -333,13 +339,15 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
             }
             return;
           }
-          props.onCommit(inputRef.current?.value ?? "", { dRow: e.shiftKey ? -1 : 1, dCol: 0 });
-          resetToHidden();
+          if (props.onCommit(inputRef.current?.value ?? "", { dRow: e.shiftKey ? -1 : 1, dCol: 0 }) !== false) {
+            resetToHidden();
+          }
           return;
         case "Tab":
           e.preventDefault();
-          props.onCommit(inputRef.current?.value ?? "", { dRow: 0, dCol: e.shiftKey ? -1 : 1 });
-          resetToHidden();
+          if (props.onCommit(inputRef.current?.value ?? "", { dRow: 0, dCol: e.shiftKey ? -1 : 1 }) !== false) {
+            resetToHidden();
+          }
           return;
         case "Escape":
           e.preventDefault();

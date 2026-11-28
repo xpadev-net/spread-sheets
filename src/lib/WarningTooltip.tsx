@@ -4,6 +4,8 @@ export type WarningTooltipProps = {
   rect: WarningTooltipRect;
   message: string;
   id?: string;
+  /** "alert" makes screen readers announce the message when it appears. */
+  role?: "tooltip" | "alert";
 };
 
 /**
@@ -11,11 +13,11 @@ export type WarningTooltipProps = {
  * cell. Purely presentational — never intercepts pointer/keyboard input, so
  * it has no bearing on focus, selection, or IME composition.
  */
-export function WarningTooltip({ rect, message, id }: WarningTooltipProps) {
+export function WarningTooltip({ rect, message, id, role = "tooltip" }: WarningTooltipProps) {
   return (
     <div
       id={id}
-      role="tooltip"
+      role={role}
       className="ss-warning-tooltip"
       style={{
         position: "absolute",
