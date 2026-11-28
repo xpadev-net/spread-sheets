@@ -78,11 +78,13 @@ export type SpreadsheetProps = {
 export type SpreadsheetHandle = {
   getValue: (row: number, col: number) => CellValue;
   setValue: (row: number, col: number, value: CellValue) => boolean;
+  /** Like `setValue`, but reports why a `reject`-mode rule blocked the write. */
+  trySetValue: (row: number, col: number, value: CellValue) => { ok: true } | { ok: false; message: string };
   getRangeValues: (range: CellRange) => CellValue[][];
   setRangeValues: (
     range: CellRange,
     values: CellValue[][],
-  ) => { applied: CellAddress[]; rejected: CellAddress[] };
+  ) => { applied: CellAddress[]; rejected: CellAddress[]; rejections: { address: CellAddress; message: string }[] };
   getData: () => CellValue[][];
   setData: (data: CellValue[][]) => void;
   setValidation: (range: CellRange, rule: ValidationRule | null) => void;
@@ -1106,6 +1108,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       setValue(row, col, value) {
         return commitCells([{ address: { row, col }, value, source: "api" }]).rejected.length === 0;
       },
+      trySetValue(row, col, value) {
+        const address = { row, col };
+        const { rejected } = commitCells([{ address, value, source: "api" }]);
+        if (rejected.length === 0) return { ok: true };
+        return { ok: false, message: validationStore.evaluate(address, value).message ?? "Invalid value" };
+      },
       getRangeValues(range) {
         return dataModel.getRangeValues(normalizeRange(range));
       },
@@ -1118,12 +1126,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             pairs.push({ address: { row: norm.start.row + r, col: norm.start.col + c }, value: rowValues[c], source: "api" });
           }
         }
+        // All-or-nothing on addresses: an out-of-bounds cell throws before
+        // anything is written, so a RangeError never leaves a partial commit.
+        for (const { address } of pairs) dataModel.assertInBounds(address);
         const { rejected } = commitCells(pairs);
+        const rejections = rejected.map((address) => ({
+          address,
+          message: validationStore.evaluate(address, pairs.find((p) => p.address === address)!.value).message ?? "Invalid value",
+        }));
         const rejectedKeys = new Set(rejected.map((a) => `${a.row},${a.col}`));
         const applied = pairs
           .map((p) => p.address)
           .filter((a) => !rejectedKeys.has(`${a.row},${a.col}`));
-        return { applied, rejected };
+        return { applied, rejected, rejections };
       },
       getData() {
         return dataModel.getSnapshot();
