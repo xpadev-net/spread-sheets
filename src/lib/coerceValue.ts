@@ -47,3 +47,23 @@ export function coerceValue(raw: string, rule?: ValidationRule | null): CellValu
   }
   return raw;
 }
+
+/**
+ * Text shown in the editor when an existing cell is opened for editing.
+ */
+export function editorTextFor(value: CellValue): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/**
+ * Value to commit after editing an existing cell. If the text is exactly what
+ * the editor opened with, the cell is untouched: re-coercing would silently
+ * change its type (`true` -> "true", "123" -> 123, 1e21 -> "1e+21").
+ */
+export function coerceExistingEdit(
+  original: CellValue,
+  raw: string,
+  coerce: (raw: string) => CellValue,
+): CellValue {
+  return raw === editorTextFor(original) ? original : coerce(raw);
+}

@@ -17,7 +17,7 @@ import { SelectionManager } from "./SelectionManager.ts";
 import { resolveTheme } from "./theme.ts";
 import { GridRenderer, columnLabel, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
 import { commitCellValue, revalidateRange, writeCellValueUnchecked } from "./commitCellValue.ts";
-import { coerceValue } from "./coerceValue.ts";
+import { coerceExistingEdit, coerceValue, editorTextFor } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
 import { parseClipboardData } from "./parseClipboard.ts";
@@ -327,6 +327,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
     const editorRef = useRef<EditorOverlayHandle>(null);
 
     const isComposingRef = useRef(false);
+    // The cell (and its value) an existing-value edit opened with, so an
+    // unchanged commit can leave it as is. null for typed-over edits.
+    const editOriginRef = useRef<{ address: CellAddress; value: CellValue } | null>(null);
     const pendingBlurRef = useRef<"commit" | null>(null);
     // The column a Tab run started from, so a following Enter returns to it
     // (next row) instead of continuing down whatever column Tab left you on —
@@ -807,7 +810,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
 
     function beginExistingEdit(address: CellAddress) {
       const value = dataModel.getValue(address.row, address.col);
-      editorRef.current?.beginExisting(value === null ? "" : String(value));
+      editOriginRef.current = { address, value };
+      editorRef.current?.beginExisting(editorTextFor(value));
       setEditing(true);
       setDropdownHighlight(-1);
     }
@@ -820,6 +824,17 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
      * pick alone would have produced.
      */
     function coerceEditValue(address: CellAddress, raw: string): CellValue {
+      // Opening an existing cell and committing the text unchanged is not an
+      // edit: keep the original value (and type) instead of re-coercing it.
+      const origin = editOriginRef.current;
+      editOriginRef.current = null;
+      if (origin && origin.address.row === address.row && origin.address.col === address.col) {
+        return coerceExistingEdit(origin.value, raw, (r) => coerceEditText(address, r));
+      }
+      return coerceEditText(address, raw);
+    }
+
+    function coerceEditText(address: CellAddress, raw: string): CellValue {
       const rule = validationStore.getValidation(address.row, address.col);
       if (rule?.type === "list" && rule.multiple) {
         const sep = rule.separator ?? ",";
@@ -1922,6 +1937,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
                 isComposingRef={isComposingRef}
                 pendingBlurRef={pendingBlurRef}
                 onTypingStart={() => {
+                  editOriginRef.current = null;
                   setEditing(true);
                   setDropdownHighlight(-1);
                 }}
