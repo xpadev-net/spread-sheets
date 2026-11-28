@@ -21,18 +21,34 @@ export type FillHandleProps = {
 
 function computeDestRange(selection: CellRange, target: CellAddress): CellRange | null {
   const rowsBelow = target.row - selection.end.row;
+  const rowsAbove = selection.start.row - target.row;
   const colsRight = target.col - selection.end.col;
-  if (rowsBelow <= 0 && colsRight <= 0) return null;
+  const colsLeft = selection.start.col - target.col;
+  const vDist = Math.max(rowsBelow, rowsAbove);
+  const hDist = Math.max(colsRight, colsLeft);
+  if (vDist <= 0 && hDist <= 0) return null;
 
-  if (rowsBelow >= colsRight) {
+  if (vDist >= hDist) {
+    if (rowsBelow > 0) {
+      return {
+        start: { row: selection.end.row + 1, col: selection.start.col },
+        end: { row: target.row, col: selection.end.col },
+      };
+    }
     return {
-      start: { row: selection.end.row + 1, col: selection.start.col },
-      end: { row: target.row, col: selection.end.col },
+      start: { row: target.row, col: selection.start.col },
+      end: { row: selection.start.row - 1, col: selection.end.col },
+    };
+  }
+  if (colsRight > 0) {
+    return {
+      start: { row: selection.start.row, col: selection.end.col + 1 },
+      end: { row: selection.end.row, col: target.col },
     };
   }
   return {
-    start: { row: selection.start.row, col: selection.end.col + 1 },
-    end: { row: selection.end.row, col: target.col },
+    start: { row: selection.start.row, col: target.col },
+    end: { row: selection.end.row, col: selection.start.col - 1 },
   };
 }
 
