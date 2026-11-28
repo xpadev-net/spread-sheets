@@ -122,6 +122,48 @@ export class DataModel {
     this.#notify(null);
   }
 
+  /**
+   * Addresses of cells holding a value inside `range`, in row-major order.
+   * Walks whichever is smaller — the range or the sparse store — so a
+   * select-all on a huge, mostly empty sheet stays proportional to the data.
+   */
+  getNonEmptyAddresses(range: CellRange): CellAddress[] {
+    const { start, end } = range;
+    const area = (end.row - start.row + 1) * (end.col - start.col + 1);
+    const out: CellAddress[] = [];
+    if (area <= this.#cells.size) {
+      for (let r = start.row; r <= end.row; r++) {
+        for (let c = start.col; c <= end.col; c++) {
+          if (this.#cells.has(key(r, c))) out.push({ row: r, col: c });
+        }
+      }
+      return out;
+    }
+    for (const k of this.#cells.keys()) {
+      const [row, col] = k.split(",").map(Number);
+      if (row >= start.row && row <= end.row && col >= start.col && col <= end.col) {
+        out.push({ row, col });
+      }
+    }
+    return out.sort((a, b) => a.row - b.row || a.col - b.col);
+  }
+
+  /**
+   * Bottom-right corner of the used area (max row / max col among cells whose
+   * value is not empty or ""), or null when the sheet is empty. O(stored cells).
+   */
+  getUsedExtent(): CellAddress | null {
+    let row = -1;
+    let col = -1;
+    for (const [k, v] of this.#cells) {
+      if (v === "" || v === undefined) continue;
+      const [r, c] = k.split(",").map(Number);
+      if (r > row) row = r;
+      if (c > col) col = c;
+    }
+    return row < 0 ? null : { row, col };
+  }
+
   getRangeValues(range: CellRange): CellValue[][] {
     const out: CellValue[][] = [];
     for (let r = range.start.row; r <= range.end.row; r++) {
