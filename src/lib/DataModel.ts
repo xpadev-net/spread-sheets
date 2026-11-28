@@ -76,6 +76,23 @@ export class DataModel {
     this.#notify({ row, col });
   }
 
+  /**
+   * Changes the sheet dimensions in place. Cells (and warnings) that fall
+   * outside the new bounds are dropped; the rest are kept. Notifies once.
+   */
+  resize(rows: number, cols: number): void {
+    if (rows === this.#rows && cols === this.#cols) return;
+    this.#rows = rows;
+    this.#cols = cols;
+    for (const map of [this.#cells, this.#warningMessages] as Map<string, unknown>[]) {
+      for (const k of [...map.keys()]) {
+        const [r, c] = k.split(",").map(Number);
+        if (r >= rows || c >= cols) map.delete(k);
+      }
+    }
+    this.#notify(null);
+  }
+
   getRangeValues(range: CellRange): CellValue[][] {
     const out: CellValue[][] = [];
     for (let r = range.start.row; r <= range.end.row; r++) {

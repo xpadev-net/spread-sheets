@@ -93,6 +93,33 @@ export class GridRenderer {
     }
   }
 
+  /**
+   * Rebuilds geometry after the data model's dimensions or the `columns`
+   * config changed. Column widths/overflow/headers come from `columns`
+   * again (runtime column resizes are reset); row heights of surviving rows
+   * are kept.
+   */
+  reconfigure(columns?: ColumnDef[]): void {
+    const { rows, cols } = this.#dataModel;
+    const heights: number[] = [];
+    const auto = this.#autoRowHeight;
+    for (let r = 0; r < Math.min(rows, auto.length); r++) heights.push(this.getRowHeight(r));
+    this.#colOffsets = [0];
+    this.#overflow = [];
+    this.#headers = [];
+    for (let c = 0; c < cols; c++) {
+      this.#colOffsets.push(this.#colOffsets[c] + (columns?.[c]?.width ?? DEFAULT_COL_WIDTH));
+      this.#overflow.push(columns?.[c]?.overflow ?? "ellipsis");
+      this.#headers.push(columns?.[c]?.header);
+    }
+    this.#rowOffsets = [0];
+    this.#autoRowHeight = [];
+    for (let r = 0; r < rows; r++) {
+      this.#rowOffsets.push(this.#rowOffsets[r] + (heights[r] ?? this.#defaultRowHeight));
+      this.#autoRowHeight.push(auto[r] ?? true);
+    }
+  }
+
   getColWidth(col: number): number {
     return this.#colOffsets[col + 1] - this.#colOffsets[col];
   }

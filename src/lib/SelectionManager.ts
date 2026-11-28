@@ -34,6 +34,16 @@ export class SelectionManager {
     };
   }
 
+  /** Updates the bounds and clamps the current selection into them. */
+  resize(rows: number, cols: number): void {
+    if (rows === this.#rows && cols === this.#cols) return;
+    this.#rows = rows;
+    this.#cols = cols;
+    this.#anchor = this.#clamp(this.#anchor);
+    this.#focus = this.#clamp(this.#focus);
+    this.#notify();
+  }
+
   /** Click / programmatic move: sets both anchor and focus unless extend is true. */
   moveTo(address: CellAddress, extend: boolean): void {
     const clamped = this.#clamp(address);

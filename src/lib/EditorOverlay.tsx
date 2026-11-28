@@ -55,6 +55,11 @@ function measureWrapHeight(text: string, width: number): number {
   return measureWrapEl.scrollHeight;
 }
 
+export type JumpTarget =
+  | { kind: "rowStart" | "rowEnd" | "gridStart" | "gridEnd" }
+  | { kind: "page"; direction: 1 | -1 }
+  | { kind: "edge"; dRow: number; dCol: number };
+
 export type MoveDelta = { dRow: number; dCol: number } | null;
 
 export type EditorOverlayHandle = {
@@ -98,6 +103,14 @@ export type EditorOverlayProps = {
   onToggleCheckbox: () => void;
   /** Ctrl/Cmd+C while not editing — copy the selected range. */
   onCopy: () => void;
+  /** Ctrl/Cmd+X while not editing — copy the selected range, then clear it. */
+  onCut: () => void;
+  /** Ctrl/Cmd+A while not editing — select every cell. */
+  onSelectAll: () => void;
+  /** Escape while not editing — collapse the selection to the active cell. */
+  onCollapseSelection: () => void;
+  /** Home/End/Ctrl+Home/Ctrl+End/PageUp/PageDown/Ctrl+Arrow while not editing. */
+  onJump: (target: JumpTarget, extend: boolean) => void;
   /** Delete/Backspace while not editing — clear every cell in the selected range. */
   onDeleteSelection: () => void;
   /** Ctrl/Cmd+Z while not editing — undo the last committed change (edit, fill, paste, delete, ...). */
@@ -187,6 +200,16 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
           props.onCopy();
           return;
         }
+        if (mod && (e.key === "x" || e.key === "X")) {
+          e.preventDefault();
+          props.onCut();
+          return;
+        }
+        if (mod && (e.key === "a" || e.key === "A")) {
+          e.preventDefault();
+          props.onSelectAll();
+          return;
+        }
         // Ctrl/Cmd+Z undoes; redo accepts both the Shift+Z (Google Sheets)
         // and Y (Excel) conventions so either muscle memory works.
         if (mod && !e.shiftKey && (e.key === "z" || e.key === "Z")) {
@@ -215,7 +238,36 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
             return;
           }
         }
+        const arrowDelta: Record<string, [number, number]> = {
+          ArrowUp: [-1, 0],
+          ArrowDown: [1, 0],
+          ArrowLeft: [0, -1],
+          ArrowRight: [0, 1],
+        };
+        if (mod && arrowDelta[e.key]) {
+          e.preventDefault();
+          const [dRow, dCol] = arrowDelta[e.key];
+          props.onJump({ kind: "edge", dRow, dCol }, e.shiftKey);
+          return;
+        }
         switch (e.key) {
+          case "Home":
+            e.preventDefault();
+            props.onJump({ kind: mod ? "gridStart" : "rowStart" }, e.shiftKey);
+            return;
+          case "End":
+            e.preventDefault();
+            props.onJump({ kind: mod ? "gridEnd" : "rowEnd" }, e.shiftKey);
+            return;
+          case "PageUp":
+          case "PageDown":
+            e.preventDefault();
+            props.onJump({ kind: "page", direction: e.key === "PageUp" ? -1 : 1 }, e.shiftKey);
+            return;
+          case "Escape":
+            e.preventDefault();
+            props.onCollapseSelection();
+            return;
           case "Enter":
           case "F2":
             e.preventDefault();
