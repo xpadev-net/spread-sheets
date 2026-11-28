@@ -1391,16 +1391,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
             }
             return inBounds(nr, nc) ? [nr, nc] : null;
           };
-          let r = focus.row;
-          let c = focus.col;
+          // A hidden focus (e.g. after a header selection) can't start a block.
+          const startHidden =
+            gridRenderer.isRowHidden(focus.row) || gridRenderer.isColumnHidden(focus.col);
+          // The fixed axis is scanned on the row/column the jump will land on
+          // (same preference as the final snap), not on a hidden one.
+          let r = dRow === 0 ? snap("row", focus.row, -1) : focus.row;
+          let c = dCol === 0 ? snap("col", focus.col, -1) : focus.col;
           const first = advance(r, c);
           if (!first) return;
-          if (
-            !gridRenderer.isRowHidden(r) &&
-            !gridRenderer.isColumnHidden(c) &&
-            !isEmptyCell(r, c) &&
-            !isEmptyCell(first[0], first[1])
-          ) {
+          if (!startHidden && !isEmptyCell(r, c) && !isEmptyCell(first[0], first[1])) {
             for (let n = advance(r, c); n && !isEmptyCell(n[0], n[1]); n = advance(r, c)) {
               [r, c] = n;
             }
