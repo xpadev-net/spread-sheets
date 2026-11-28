@@ -181,7 +181,7 @@ function App() {
           [
             <C key="a">columns?</C>,
             <C key="b">ColumnDef[]</C>,
-            "Per-column config, indexed by column. See ColumnDef below.",
+            "Per-column config, indexed by column. See ColumnDef below. Re-applied when width/overflow/header/hidden change (this resets runtime column resizes); align and format are applied on every change without resetting resizes.",
           ],
           [
             <C key="a">initialData?</C>,
@@ -219,6 +219,31 @@ function App() {
             <C key="a">onSelectionChange?</C>,
             <C key="b">(range: CellRange) =&gt; void</C>,
             "Fires whenever the selected range changes.",
+          ],
+          [
+            <C key="a">fillSingleNumber?</C>,
+            <C key="b">{'"increment" | "copy"'}</C>,
+            "How autofill from a single numeric cell behaves: increment (default) adds 1 per step, copy repeats the value like Excel/Sheets. Filling from 2+ numeric cells always continues their arithmetic series.",
+          ],
+          [
+            <C key="a">freezeRows?</C>,
+            <C key="b">number</C>,
+            "Number of leading rows kept in place while scrolling. Default 0. Overrides a runtime setFrozen() whenever it changes.",
+          ],
+          [
+            <C key="a">freezeCols?</C>,
+            <C key="b">number</C>,
+            "Number of leading columns kept in place while scrolling. Default 0.",
+          ],
+          [
+            <C key="a">onStructureChange?</C>,
+            <C key="b">(e: StructureChangeEvent) =&gt; void</C>,
+            "Fires after insertRows / deleteRows / insertCols / deleteCols with the new dimensions. The grid shifts its data, rules, warnings and row heights itself, but rows / cols (and columns) are still props: update them to match.",
+          ],
+          [
+            <C key="a">ariaLabel?</C>,
+            <C key="b">string</C>,
+            'Accessible name of the grid for screen readers. Default "スプレッドシート".',
           ],
           [
             <C key="a">onColumnResize?</C>,
@@ -293,6 +318,23 @@ function App() {
             "Scrolls the minimum amount to bring the cell fully into view.",
           ],
           [
+            <C key="a">insertRows / deleteRows (at, count = 1)</C>,
+            "Inserts count blank rows before at (at === rows appends) / deletes count rows from at. Shifts data, validation rules, warnings and row heights, clears undo history, drops any open edit uncommitted, and fires onStructureChange. Throws RangeError for non-integer or out-of-bounds arguments, and when deleting every row. Ignored while an IME composition is active.",
+          ],
+          [<C key="a">insertCols / deleteCols (at, count = 1)</C>, "Same as above for columns."],
+          [
+            <C key="a">setFrozen(rows, cols) / getFrozen()</C>,
+            "Pins the first rows rows / cols columns while scrolling. The freezeRows / freezeCols props overwrite it when they change.",
+          ],
+          [
+            <C key="a">setColumnHidden / isColumnHidden</C>,
+            "Hides (zero width) or shows a column; its data, validation and width are kept.",
+          ],
+          [
+            <C key="a">setRowHidden / isRowHidden</C>,
+            "Hides (zero height) or shows a row. Hidden rows and columns are skipped by keyboard navigation.",
+          ],
+          [
             <C key="a">getColumnWidth / setColumnWidth</C>,
             "Reads/sets a column's width in pixels. setColumnWidth pins the column like a manual drag-resize.",
           ],
@@ -321,6 +363,9 @@ type CellRange = { start: CellAddress; end: CellAddress }; // inclusive`}</Pre>
   width?: number;              // pixels; default 100
   header?: string;             // shown instead of the A/B/C… label; ellipsized if it overflows
   overflow?: "ellipsis" | "wrap"; // default "ellipsis"
+  hidden?: boolean;            // start hidden (zero width); toggle later with setColumnHidden
+  align?: "left" | "center" | "right"; // default: numbers right, everything else left
+  format?: (value: CellValue) => string; // display-only; editor text, copy/paste and getData keep the raw value
 };`}</Pre>
       <p style={styles.p}>
         <C>columns</C> is indexed by column position — <C>columns[2]</C> configures column C
@@ -395,7 +440,14 @@ type CustomValidationRule = {
   type: "custom";
   validate: (value: CellValue, address: CellAddress) => true | string; // return an error message to fail
   mode?: "reject" | "warn";
-};`}</Pre>
+};
+
+type CheckboxValidationRule = {
+  type: "checkbox";
+  mode?: "reject" | "warn";
+};
+// A boolean cell rendered as a checkbox: click it (or press Space/Enter/F2 on the
+// active cell) to toggle instead of opening the text editor.`}</Pre>
       <p style={styles.p}>
         A <C>list</C> rule makes its cells dropdown-enabled: entering edit mode opens a popup of the
         options, filtered live by whatever's been typed (case-insensitive substring match) — the
@@ -410,6 +462,15 @@ type CustomValidationRule = {
   oldValue: CellValue;
   newValue: CellValue;
   source: "edit" | "dropdown" | "fill" | "api" | "paste" | "undo" | "redo";
+};`}</Pre>
+
+      <h3 style={styles.h3}>StructureChangeEvent</h3>
+      <Pre>{`type StructureChangeEvent = {
+  type: "insertRows" | "deleteRows" | "insertCols" | "deleteCols";
+  at: number;    // index of the first inserted / deleted row or column
+  count: number;
+  rows: number;  // dimensions after the change
+  cols: number;
 };`}</Pre>
 
       <h3 style={styles.h3}>ValidationErrorEvent</h3>
@@ -450,6 +511,21 @@ type CustomValidationRule = {
           ["Escape (editing)", "Discards the edit."],
           ["Delete / Backspace (not editing)", "Clears every cell in the current selection."],
           [
+            "Home / End",
+            "Jumps to the first / last visible column of the row (Ctrl/Cmd + Home / End: first / last visible cell of the sheet). Hidden rows and columns are skipped. Shift extends the selection.",
+          ],
+          [
+            "Cmd/Ctrl + Arrow",
+            "Jumps to the edge of the current data block, like Excel/Sheets. Shift extends the selection.",
+          ],
+          ["PageUp / PageDown", "Moves the selection one viewport up / down."],
+          ["Cmd/Ctrl + A / X", "Selects all / cuts the selection."],
+          ["Cmd/Ctrl + Z, Cmd/Ctrl + Shift + Z or Y", "Undo / redo."],
+          [
+            "Click, or Space / Enter / F2 on a checkbox cell",
+            "Toggles the checkbox instead of opening the editor.",
+          ],
+          [
             "Cmd/Ctrl + C",
             "Copies the selection (also mirrors to the OS clipboard as TSV, best-effort).",
           ],
@@ -459,7 +535,7 @@ type CustomValidationRule = {
           ],
           [
             "Drag the small handle at the selection's bottom-right corner",
-            "Autofill: a single numeric cell increments by 1 per step; any other selection tiles its pattern into the dragged-over cells. This library's own simple rule, not a reimplementation of Excel/Sheets' pattern-detection autofill.",
+            "Autofill: a single numeric cell increments by 1 per step (or repeats, with fillSingleNumber=\"copy\"); any other selection tiles its pattern into the dragged-over cells. This library's own simple rule, not a reimplementation of Excel/Sheets' pattern-detection autofill.",
           ],
         ]}
       />
