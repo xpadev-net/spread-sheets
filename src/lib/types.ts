@@ -25,6 +25,12 @@ export type ListValidationRule = {
    * options (e.g. "Apple, Banana").
    */
   multiple?: boolean;
+  /**
+   * Separator between selected options when `multiple` is true. Defaults to
+   * ",". Options must not contain the separator, so pick another character
+   * (e.g. ";") if your options contain commas.
+   */
+  separator?: string;
 };
 
 /**

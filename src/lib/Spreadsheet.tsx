@@ -43,6 +43,12 @@ export type SpreadsheetProps = {
   cols: number;
   columns?: ColumnDef[];
   initialData?: CellValue[][];
+  /**
+   * Evaluate existing values against the validation rules when the sheet
+   * mounts and after `setData()`, flagging invalid ones with a warning.
+   * Defaults to true. Values are never changed or rejected by this pass.
+   */
+  validateOnLoad?: boolean;
   validations?: { range: CellRange; rule: ValidationRule }[];
   onChange?: (e: CellChangeEvent) => void;
   onValidationError?: (e: ValidationErrorEvent) => void;
@@ -120,8 +126,8 @@ function toTSV(values: CellValue[][]): string {
  * the dropdown by what's actively being typed (not the whole string) and
  * to know what a dropdown pick should splice into.
  */
-function splitMultiSelectInput(text: string): { confirmed: string[]; currentToken: string } {
-  const rawParts = text.split(",");
+function splitMultiSelectInput(text: string, separator = ","): { confirmed: string[]; currentToken: string } {
+  const rawParts = text.split(separator);
   const currentToken = (rawParts[rawParts.length - 1] ?? "").trim();
   const confirmed = rawParts
     .slice(0, -1)
@@ -140,7 +146,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
@@ -165,10 +171,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       for (const v of validations) store.setValidation(v.range, v.rule);
     }
     validationStoreRef.current = store;
-    revalidateRange(dataModel, store, {
-      start: { row: 0, col: 0 },
-      end: { row: rows - 1, col: cols - 1 },
-    });
+    if (validateOnLoad) {
+      revalidateRange(dataModel, store, {
+        start: { row: 0, col: 0 },
+        end: { row: rows - 1, col: cols - 1 },
+      });
+    }
   }
   const validationStore = validationStoreRef.current;
 
@@ -576,9 +584,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   function coerceEditValue(address: CellAddress, raw: string): CellValue {
     const rule = validationStore.getValidation(address.row, address.col);
     if (rule?.type === "list" && rule.multiple) {
-      const { confirmed, currentToken } = splitMultiSelectInput(raw);
+      const sep = rule.separator ?? ",";
+      const { confirmed, currentToken } = splitMultiSelectInput(raw, sep);
       const parts = currentToken !== "" ? [...confirmed, currentToken] : confirmed;
-      return parts.length > 0 ? parts.join(", ") : null;
+      return parts.length > 0 ? parts.join(`${sep} `) : null;
     }
     return coerceValue(raw, rule);
   }
@@ -824,11 +833,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       // and keep editing open — the dropdown only commits+closes on
       // Enter/Tab/blur/Escape. A trailing ", " is left so the dropdown's
       // filter resets to the full list, ready for the next pick.
-      const { confirmed } = splitMultiSelectInput(filterText);
+      const sep = rule.separator ?? ",";
+      const { confirmed } = splitMultiSelectInput(filterText, sep);
       const idx = confirmed.indexOf(value);
       const nextConfirmed = idx >= 0 ? confirmed.filter((_, i) => i !== idx) : [...confirmed, value];
       preserveDropdownHighlightRef.current = true;
-      editorRef.current?.beginExisting(nextConfirmed.length > 0 ? `${nextConfirmed.join(", ")}, ` : "");
+      editorRef.current?.beginExisting(nextConfirmed.length > 0 ? `${nextConfirmed.join(`${sep} `)}${sep} ` : "");
       return;
     }
     commitCells([{ address, value, source: "dropdown" }]);
@@ -1133,11 +1143,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         // reject rules, drop undo history, and re-evaluate every warning.
         dataModel.loadSnapshot(data);
         history.clear();
-        for (let r = 0; r < dataModel.rows; r++) {
-          for (let c = 0; c < dataModel.cols; c++) {
-            const result = validationStore.evaluate({ row: r, col: c }, data[r][c]);
-            if (!result.ok) dataModel.setWarning(r, c, true, result.message);
-          }
+        if (validateOnLoad) {
+          revalidateRange(dataModel, validationStore, {
+            start: { row: 0, col: 0 },
+            end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+          });
         }
       },
       setValidation(range, rule) {
@@ -1184,7 +1194,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         requestRedraw();
       },
     }),
-    [dataModel, validationStore, selectionManager, gridRenderer, commitCtx, requestRedraw, scrollToCell],
+    [dataModel, validationStore, selectionManager, gridRenderer, commitCtx, requestRedraw, scrollToCell, validateOnLoad],
   );
 
   const selection = selectionManager.getRange();
