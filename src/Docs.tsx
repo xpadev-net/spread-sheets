@@ -201,6 +201,16 @@ function App() {
             <C key="b">(range: CellRange) =&gt; void</C>,
             "Fires whenever the selected range changes.",
           ],
+          [
+            <C key="a">onColumnResize?</C>,
+            <C key="b">{"(e: { col: number; width: number }) => void"}</C>,
+            "Fires once when a drag-resize of a column ends, if the width changed.",
+          ],
+          [
+            <C key="a">onRowResize?</C>,
+            <C key="b">{"(e: { row: number; height: number }) => void"}</C>,
+            "Fires once when a drag-resize of a row ends, if the height changed.",
+          ],
         ]}
       />
 
@@ -226,7 +236,7 @@ function App() {
           [<C key="a">getData(): CellValue[][]</C>, "Snapshot of the entire sheet, always rows × cols."],
           [
             <C key="a">setData(data)</C>,
-            "Replaces the entire sheet. data must be exactly rows × cols (throws RangeError otherwise).",
+            "Replaces the entire sheet. data must be exactly rows × cols (throws RangeError otherwise). A programmatic reset, not a user edit: does not fire onChange, ignores reject rules, clears undo/redo history, and re-evaluates warnings.",
           ],
           [
             <C key="a">setValidation(range, rule | null)</C>,
@@ -235,6 +245,7 @@ function App() {
           [<C key="a">getValidation(row, col)</C>, "Reads the active rule for a cell."],
           [<C key="a">getSelection(): CellRange</C>, "Reads the current selection."],
           [<C key="a">setSelection(range)</C>, "Sets the current selection."],
+          [<C key="a2">scrollToCell(row, col)</C>, "Scrolls the minimum amount to bring the cell fully into view."],
           [
             <C key="a">getColumnWidth / setColumnWidth</C>,
             "Reads/sets a column's width in pixels. setColumnWidth pins the column like a manual drag-resize.",
