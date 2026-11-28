@@ -3,6 +3,7 @@ export type WarningTooltipRect = { x: number; y: number; width: number; height: 
 export type WarningTooltipProps = {
   rect: WarningTooltipRect;
   message: string;
+  id?: string;
 };
 
 /**
@@ -10,9 +11,11 @@ export type WarningTooltipProps = {
  * cell. Purely presentational — never intercepts pointer/keyboard input, so
  * it has no bearing on focus, selection, or IME composition.
  */
-export function WarningTooltip({ rect, message }: WarningTooltipProps) {
+export function WarningTooltip({ rect, message, id }: WarningTooltipProps) {
   return (
     <div
+      id={id}
+      role="tooltip"
       className="ss-warning-tooltip"
       style={{
         position: "absolute",
@@ -25,13 +28,14 @@ export function WarningTooltip({ rect, message }: WarningTooltipProps) {
         // a single character, so every char would land on its own line.
         width: "max-content",
         maxWidth: 260,
-        background: "#d93025",
-        color: "#fff",
+        background: "var(--ss-warning, #d93025)",
+        color: "var(--ss-warning-text, #fff)"
+        ,border: "1px solid var(--ss-warning-text, transparent)",
         fontSize: 12,
         lineHeight: 1.4,
         padding: "6px 10px",
         borderRadius: 4,
-        boxShadow: "0 1px 4px rgba(0,0,0,0.3)",
+        boxShadow: "0 1px 4px var(--ss-shadow, rgba(0,0,0,0.3))",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
         pointerEvents: "none",

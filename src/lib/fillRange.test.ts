@@ -12,4 +12,35 @@ describe("fillRange", () => {
     );
     expect(cells.map((c) => c.value)).toEqual([2, 3]);
   });
+
+  const R = (r0: number, c0: number, r1: number, c1: number) => ({
+    start: { row: r0, col: c0 },
+    end: { row: r1, col: c1 },
+  });
+  const vals = (cells: { value: unknown }[]) => cells.map((c) => c.value);
+
+  it("continues a 2-cell arithmetic series downward and upward", () => {
+    const down = new DataModel(6, 1, [[1], [2], [null], [null], [null], [null]]);
+    expect(vals(fillRange(R(0, 0, 1, 0), R(2, 0, 3, 0), down))).toEqual([3, 4]);
+    const up = new DataModel(6, 1, [[null], [null], [null], [1], [2], [null]]);
+    // Upward fill writes top-to-bottom: row 1 is two steps above the source.
+    expect(vals(fillRange(R(3, 0, 4, 0), R(1, 0, 2, 0), up))).toEqual([-1, 0]);
+  });
+
+  it("fills leftward and tiles non-numeric sources backward", () => {
+    const m = new DataModel(1, 6, [[null, null, null, "a", "b", "c"]]);
+    expect(vals(fillRange(R(0, 3, 0, 5), R(0, 0, 0, 2), m))).toEqual(["a", "b", "c"]);
+    const n = new DataModel(1, 5, [[null, null, null, 5, null]]);
+    expect(vals(fillRange(R(0, 3, 0, 3), R(0, 1, 0, 2), n))).toEqual([3, 4]);
+  });
+
+  it("copies a single number when singleNumber is 'copy'", () => {
+    const m = new DataModel(3, 1, [[7], [null], [null]]);
+    expect(vals(fillRange(R(0, 0, 0, 0), R(1, 0, 2, 0), m, { singleNumber: "copy" }))).toEqual([7, 7]);
+  });
+
+  it("tiles non-arithmetic numeric sources", () => {
+    const m = new DataModel(5, 1, [[1], [2], [4], [null], [null]]);
+    expect(vals(fillRange(R(0, 0, 2, 0), R(3, 0, 4, 0), m))).toEqual([1, 2]);
+  });
 });

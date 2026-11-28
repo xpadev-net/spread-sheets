@@ -1,12 +1,97 @@
 .ss-viewport {
-  font-family: system-ui, sans-serif;
+  --ss-bg: #ffffff;
+  --ss-text: #1f1f1f;
+  --ss-grid-line: #e0e0e0;
+  --ss-header-bg: #f8f9fa;
+  --ss-header-text: #5f6368;
+  --ss-header-border: #c4c7c5;
+  --ss-accent: #1a73e8;
+  --ss-selection-fill: rgba(26, 115, 232, 0.08);
+  --ss-warning: #d93025;
+  --ss-warning-text: #ffffff;
+  --ss-checkbox-border: #5f6368;
+  --ss-checkbox-check: #ffffff;
+  --ss-popup-bg: #ffffff;
+  --ss-popup-border: #dadce0;
+  --ss-option-highlight: #e8f0fe;
+  --ss-shadow: rgba(0, 0, 0, 0.2);
+  --ss-font-family: system-ui, sans-serif;
+
+  font-family: var(--ss-font-family);
+  color-scheme: light;
   -webkit-tap-highlight-color: transparent;
 }
 
+@media (prefers-color-scheme: dark) {
+  .ss-viewport {
+    --ss-bg: #1f1f1f;
+    --ss-text: #e3e3e3;
+    --ss-grid-line: #3c4043;
+    --ss-header-bg: #2b2b2b;
+    --ss-header-text: #bdc1c6;
+    --ss-header-border: #5f6368;
+    --ss-accent: #8ab4f8;
+    --ss-selection-fill: rgba(138, 180, 248, 0.16);
+    --ss-warning: #f28b82;
+    --ss-warning-text: #1f1f1f;
+    --ss-checkbox-border: #bdc1c6;
+    --ss-checkbox-check: #1f1f1f;
+    --ss-popup-bg: #2b2b2b;
+    --ss-popup-border: #5f6368;
+    --ss-option-highlight: #394457;
+    --ss-shadow: rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+}
+
+/* Windows High Contrast etc.: defer entirely to the user's system palette. */
+@media (forced-colors: active) {
+  .ss-viewport {
+    --ss-bg: Canvas;
+    --ss-text: CanvasText;
+    --ss-grid-line: GrayText;
+    --ss-header-bg: Canvas;
+    --ss-header-text: CanvasText;
+    --ss-header-border: CanvasText;
+    --ss-accent: Highlight;
+    --ss-selection-fill: color-mix(in srgb, Highlight 25%, transparent);
+    --ss-warning: LinkText;
+    --ss-warning-text: Canvas;
+    --ss-checkbox-border: CanvasText;
+    --ss-checkbox-check: Canvas;
+    --ss-popup-bg: Canvas;
+    --ss-popup-border: CanvasText;
+    --ss-option-highlight: Highlight;
+    --ss-shadow: transparent;
+  }
+  .ss-dropdown-option[aria-selected="true"] {
+    forced-color-adjust: none;
+    color: HighlightText;
+  }
+}
+
+.ss-viewport:focus-within {
+  outline: 2px solid var(--ss-accent);
+  outline-offset: -2px;
+}
+
 .ss-canvas {
-  touch-action: none;
+  touch-action: pan-x pan-y;
 }
 
 .ss-editor-overlay {
   font-family: inherit;
+}
+
+/* Screen-reader-only content: laid out but visually clipped. */
+.ss-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
