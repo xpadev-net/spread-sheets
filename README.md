@@ -75,6 +75,7 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | `rows` | `number` | Row count. Changing it resizes the sheet in place: cells beyond the new size are dropped, the selection is clamped, and undo history is cleared. |
 | `cols` | `number` | Column count. Same behaviour as `rows`. |
 | `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when its `width`/`overflow`/`header` values change (inline literals are fine); this resets runtime column resizes. |
+| `validateOnLoad?` | `boolean` | Default `true`. Flags existing values that violate the validation rules (warning marker only; values are never changed) at mount and after `setData()`. `setValidation()` always re-evaluates its range. |
 | `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`. |
 | `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime. |
 | `onChange?` | `(e: CellChangeEvent) => void` | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)). |
@@ -96,9 +97,10 @@ validation pipeline as user edits — an imperative `setValue` on a cell with a
 | Method | Description |
 | --- | --- |
 | `getValue(row, col): CellValue` | Reads a single cell. Throws `RangeError` if out of bounds. |
-| `setValue(row, col, value): boolean` | Writes a single cell. Returns `false` only if a `reject`-mode rule blocked the write. |
+| `setValue(row, col, value): boolean` | Writes a single cell. Returns `false` only if a `reject`-mode rule blocked the write. Throws `RangeError` if out of bounds. |
+| `trySetValue(row, col, value): { ok: true } \| { ok: false; message: string }` | Like `setValue`, but returns the validation message when a `reject`-mode rule blocked the write. |
 | `getRangeValues(range): CellValue[][]` | Reads a rectangular range as a 2D array. |
-| `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[] }` | Writes a rectangular range; reports which cells were written vs. rejected. |
+| `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[]; rejections: { address: CellAddress; message: string }[] }` | Writes a rectangular range; reports which cells were written vs. rejected (`rejections` adds the validation message per rejected cell). Out-of-bounds addresses throw `RangeError` **before anything is written**, so there is no partial commit. |
 | `getData(): CellValue[][]` | Snapshot of the entire sheet, always `rows` × `cols`. |
 | `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings. |
 | `setValidation(range, rule \| null)` | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins. |
@@ -173,6 +175,8 @@ type ListValidationRule = {
   values: string[] | ((ctx: CellAddress) => string[]);
   strict?: boolean; // when true, only listed values are valid; also enables the dropdown-only entry restriction
   mode?: "reject" | "warn";
+  multiple?: boolean; // multi-select; stored as a string joined by `separator`
+  separator?: string; // default ","; options must not contain it (use e.g. ";" if they have commas)
 };
 
 type NumberValidationRule = {

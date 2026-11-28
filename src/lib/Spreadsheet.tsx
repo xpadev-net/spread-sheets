@@ -43,6 +43,12 @@ export type SpreadsheetProps = {
   cols: number;
   columns?: ColumnDef[];
   initialData?: CellValue[][];
+  /**
+   * Evaluate existing values against the validation rules when the sheet
+   * mounts and after `setData()`, flagging invalid ones with a warning.
+   * Defaults to true. Values are never changed or rejected by this pass.
+   */
+  validateOnLoad?: boolean;
   validations?: { range: CellRange; rule: ValidationRule }[];
   onChange?: (e: CellChangeEvent) => void;
   onValidationError?: (e: ValidationErrorEvent) => void;
@@ -72,11 +78,13 @@ export type SpreadsheetProps = {
 export type SpreadsheetHandle = {
   getValue: (row: number, col: number) => CellValue;
   setValue: (row: number, col: number, value: CellValue) => boolean;
+  /** Like `setValue`, but reports why a `reject`-mode rule blocked the write. */
+  trySetValue: (row: number, col: number, value: CellValue) => { ok: true } | { ok: false; message: string };
   getRangeValues: (range: CellRange) => CellValue[][];
   setRangeValues: (
     range: CellRange,
     values: CellValue[][],
-  ) => { applied: CellAddress[]; rejected: CellAddress[] };
+  ) => { applied: CellAddress[]; rejected: CellAddress[]; rejections: { address: CellAddress; message: string }[] };
   getData: () => CellValue[][];
   setData: (data: CellValue[][]) => void;
   setValidation: (range: CellRange, rule: ValidationRule | null) => void;
@@ -120,8 +128,8 @@ function toTSV(values: CellValue[][]): string {
  * the dropdown by what's actively being typed (not the whole string) and
  * to know what a dropdown pick should splice into.
  */
-function splitMultiSelectInput(text: string): { confirmed: string[]; currentToken: string } {
-  const rawParts = text.split(",");
+function splitMultiSelectInput(text: string, separator = ","): { confirmed: string[]; currentToken: string } {
+  const rawParts = text.split(separator);
   const currentToken = (rawParts[rawParts.length - 1] ?? "").trim();
   const confirmed = rawParts
     .slice(0, -1)
@@ -140,7 +148,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onChangeBatch, onColumnResize, onRowResize, autoFocus = true, fillSingleNumber, validateOnLoad = true } =
     props;
   const ariaLabel = props.ariaLabel ?? "スプレッドシート";
   const idPrefix = useId();
@@ -165,10 +173,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       for (const v of validations) store.setValidation(v.range, v.rule);
     }
     validationStoreRef.current = store;
-    revalidateRange(dataModel, store, {
-      start: { row: 0, col: 0 },
-      end: { row: rows - 1, col: cols - 1 },
-    });
+    if (validateOnLoad) {
+      revalidateRange(dataModel, store, {
+        start: { row: 0, col: 0 },
+        end: { row: rows - 1, col: cols - 1 },
+      });
+    }
   }
   const validationStore = validationStoreRef.current;
 
@@ -598,9 +608,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   function coerceEditValue(address: CellAddress, raw: string): CellValue {
     const rule = validationStore.getValidation(address.row, address.col);
     if (rule?.type === "list" && rule.multiple) {
-      const { confirmed, currentToken } = splitMultiSelectInput(raw);
+      const sep = rule.separator ?? ",";
+      const { confirmed, currentToken } = splitMultiSelectInput(raw, sep);
       const parts = currentToken !== "" ? [...confirmed, currentToken] : confirmed;
-      return parts.length > 0 ? parts.join(", ") : null;
+      return parts.length > 0 ? parts.join(`${sep} `) : null;
     }
     return coerceValue(raw, rule);
   }
@@ -846,11 +857,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       // and keep editing open — the dropdown only commits+closes on
       // Enter/Tab/blur/Escape. A trailing ", " is left so the dropdown's
       // filter resets to the full list, ready for the next pick.
-      const { confirmed } = splitMultiSelectInput(filterText);
+      const sep = rule.separator ?? ",";
+      const { confirmed } = splitMultiSelectInput(filterText, sep);
       const idx = confirmed.indexOf(value);
       const nextConfirmed = idx >= 0 ? confirmed.filter((_, i) => i !== idx) : [...confirmed, value];
       preserveDropdownHighlightRef.current = true;
-      editorRef.current?.beginExisting(nextConfirmed.length > 0 ? `${nextConfirmed.join(", ")}, ` : "");
+      editorRef.current?.beginExisting(nextConfirmed.length > 0 ? `${nextConfirmed.join(`${sep} `)}${sep} ` : "");
       return;
     }
     commitCells([{ address, value, source: "dropdown" }]);
@@ -1118,6 +1130,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       setValue(row, col, value) {
         return commitCells([{ address: { row, col }, value, source: "api" }]).rejected.length === 0;
       },
+      trySetValue(row, col, value) {
+        const address = { row, col };
+        const { rejected } = commitCells([{ address, value, source: "api" }]);
+        if (rejected.length === 0) return { ok: true };
+        return { ok: false, message: validationStore.evaluate(address, value).message ?? "Invalid value" };
+      },
       getRangeValues(range) {
         return dataModel.getRangeValues(normalizeRange(range));
       },
@@ -1130,12 +1148,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             pairs.push({ address: { row: norm.start.row + r, col: norm.start.col + c }, value: rowValues[c], source: "api" });
           }
         }
+        // All-or-nothing on addresses: an out-of-bounds cell throws before
+        // anything is written, so a RangeError never leaves a partial commit.
+        for (const { address } of pairs) dataModel.assertInBounds(address);
         const { rejected } = commitCells(pairs);
+        const rejections = rejected.map((address) => ({
+          address,
+          message: validationStore.evaluate(address, pairs.find((p) => p.address === address)!.value).message ?? "Invalid value",
+        }));
         const rejectedKeys = new Set(rejected.map((a) => `${a.row},${a.col}`));
         const applied = pairs
           .map((p) => p.address)
           .filter((a) => !rejectedKeys.has(`${a.row},${a.col}`));
-        return { applied, rejected };
+        return { applied, rejected, rejections };
       },
       getData() {
         return dataModel.getSnapshot();
@@ -1155,11 +1180,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         // reject rules, drop undo history, and re-evaluate every warning.
         dataModel.loadSnapshot(data);
         history.clear();
-        for (let r = 0; r < dataModel.rows; r++) {
-          for (let c = 0; c < dataModel.cols; c++) {
-            const result = validationStore.evaluate({ row: r, col: c }, data[r][c]);
-            if (!result.ok) dataModel.setWarning(r, c, true, result.message);
-          }
+        if (validateOnLoad) {
+          revalidateRange(dataModel, validationStore, {
+            start: { row: 0, col: 0 },
+            end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+          });
         }
       },
       setValidation(range, rule) {
@@ -1206,7 +1231,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         requestRedraw();
       },
     }),
-    [dataModel, validationStore, selectionManager, gridRenderer, commitCtx, requestRedraw, scrollToCell],
+    [dataModel, validationStore, selectionManager, gridRenderer, commitCtx, requestRedraw, scrollToCell, validateOnLoad],
   );
 
   const selection = selectionManager.getRange();

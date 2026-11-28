@@ -2,6 +2,7 @@ import type React from "react";
 import { useRef } from "react";
 import type { CellAddress, CellRange } from "./types.ts";
 
+const HIT_SIZE = 24;
 const HANDLE_SIZE = 7;
 
 export type FillHandleProps = {
@@ -108,13 +109,15 @@ export function FillHandle(props: FillHandleProps) {
       aria-hidden="true"
       style={{
         position: "absolute",
-        left: corner.x - HANDLE_SIZE / 2,
-        top: corner.y - HANDLE_SIZE / 2,
-        width: HANDLE_SIZE,
-        height: HANDLE_SIZE,
-        background: "var(--ss-accent, #1a73e8)",
-        border: "1px solid var(--ss-bg, #fff)",
-        borderRadius: 1,
+        left: corner.x - HIT_SIZE / 2,
+        top: corner.y - HIT_SIZE / 2,
+        width: HIT_SIZE,
+        height: HIT_SIZE,
+        // Large transparent hit target so the handle is easy to grab by
+        // touch; the visible dot below stays HANDLE_SIZE.
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
         cursor: "crosshair",
         zIndex: 11,
         touchAction: "none",
@@ -122,6 +125,18 @@ export function FillHandle(props: FillHandleProps) {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-    />
+    >
+      <div
+        style={{
+          width: HANDLE_SIZE,
+          height: HANDLE_SIZE,
+          background: "var(--ss-accent, #1a73e8)",
+          border: "1px solid var(--ss-bg, #fff)",
+          borderRadius: 1,
+          boxSizing: "content-box",
+          pointerEvents: "none",
+        }}
+      />
+    </div>
   );
 }

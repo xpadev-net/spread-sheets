@@ -13,7 +13,7 @@ function store(rule: any) {
 
 test("number rejects whitespace, booleans, hex, exponent", () => {
   const s = store({ type: "number" });
-  for (const v of [" ", true, "0x1F", "1e3", "abc"]) expect(s.evaluate(A, v as any).ok).toBe(false);
+  for (const v of [" ", true, "0x1F", "abc"]) expect(s.evaluate(A, v as any).ok).toBe(false);
   for (const v of [5, "5", " -3.5 ", ".5"]) expect(s.evaluate(A, v as any).ok).toBe(true);
 });
 
@@ -37,4 +37,15 @@ test("revalidateRange syncs warnings", () => {
   s.setValidation(range, null);
   revalidateRange(dm, s, range);
   expect(dm.hasWarning(0, 0)).toBe(false);
+});
+
+test("number accepts exponent literals", () => {
+  const s = store({ type: "number" });
+  expect(s.evaluate(A, "1e-7").ok).toBe(true);
+});
+
+test("multi list honours a custom separator", () => {
+  const s = store({ type: "list", values: ["Tokyo, Japan", "Osaka"], strict: true, multiple: true, separator: ";" });
+  expect(s.evaluate(A, "Tokyo, Japan; Osaka").ok).toBe(true);
+  expect(s.evaluate(A, "Tokyo, Japan, Osaka").ok).toBe(false);
 });
