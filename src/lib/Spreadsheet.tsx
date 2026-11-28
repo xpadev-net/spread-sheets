@@ -245,6 +245,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const requestRedrawRef = useRef<() => void>(() => {});
   const listOptionsCacheRef = useRef<{ rule: ValidationRule; row: number; col: number; options: string[] } | null>(null);
   const dragSelectingRef = useRef(false);
+  // True while a drag move updates the selection: the edge auto-scroll owns
+  // scrolling then, so following the active cell must not also snap-scroll
+  // (that made the view jump a whole cell per frame, ignoring the ramp).
+  const suppressFollowRef = useRef(false);
   // What a drag-select extends: a plain cell range, or a header drag that
   // extends whole columns/rows regardless of where the pointer strays.
   const dragModeRef = useRef<"cell" | "col" | "row">("cell");
@@ -502,7 +506,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const offSel = selectionManager.onChange((range) => {
       // Follow the active cell — except during a header drag, where the
       // focus is the far corner of a whole-column/row selection.
-      if (!(dragSelectingRef.current && dragModeRef.current !== "cell")) {
+      if (!suppressFollowRef.current && !(dragSelectingRef.current && dragModeRef.current !== "cell")) {
         scrollToCell(selectionManager.focus.row, selectionManager.focus.col);
       }
       requestRedraw();
@@ -865,6 +869,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function updateDragSelection(clientX: number, clientY: number) {
+    suppressFollowRef.current = true;
+    try {
+      applyDragSelection(clientX, clientY);
+    } finally {
+      suppressFollowRef.current = false;
+    }
+  }
+
+  function applyDragSelection(clientX: number, clientY: number) {
     if (isComposingRef.current) return;
     const local = toCanvasLocal(clientX, clientY);
     if (!local) return;
@@ -882,11 +895,18 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       });
     } else {
       // Clamped lookup (not hitTest) so a pointer dragged over a header or
-      // past the sheet edge still extends the selection.
+      // past the sheet edge still extends the selection. The point is also
+      // clamped to the visible cell area: auto-scroll reveals more gradually,
+      // so the range must never include cells the user hasn't seen.
+      const container = containerRef.current;
+      const maxX = container ? container.clientWidth - 1 : local.x;
+      const maxY = container ? container.clientHeight - 1 : local.y;
+      const x = Math.max(HEADER_WIDTH, Math.min(maxX, local.x));
+      const y = Math.max(HEADER_HEIGHT, Math.min(maxY, local.y));
       selectionManager.moveTo(
         {
-          row: gridRenderer.rowAtCanvasY(local.y, scrollRef.current.top),
-          col: gridRenderer.columnAtCanvasX(local.x, scrollRef.current.left),
+          row: gridRenderer.rowAtCanvasY(y, scrollRef.current.top),
+          col: gridRenderer.columnAtCanvasX(x, scrollRef.current.left),
         },
         true,
       );
