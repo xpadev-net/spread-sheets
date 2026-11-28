@@ -1558,6 +1558,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           requestRedraw();
         },
       }),
+      // `commitCells` is recreated every render but only closes over values that
+      // are stable for the component's lifetime (dataModel, history, commitCtx and
+      // the callbacks ref), so the handle never sees a stale one.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       [
         dataModel,
         validationStore,
