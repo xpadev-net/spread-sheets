@@ -6,8 +6,12 @@ import type {
   ValidationResult,
 } from "./types.ts";
 
-function key(row: number, col: number): string {
-  return `${row},${col}`;
+interface Entry {
+  r0: number;
+  c0: number;
+  r1: number;
+  c1: number;
+  rule: ValidationRule;
 }
 
 const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
@@ -24,26 +28,48 @@ function isRealIsoDate(str: string): boolean {
 /**
  * Validation rules per cell. Overlap semantics: at most one active rule per
  * cell — the most recent setValidation() call covering a cell wins.
+ *
+ * Rules are stored as rectangles rather than expanded per cell, so applying
+ * a rule to a whole column of a huge sheet costs O(existing rules) instead
+ * of O(cells). Entries are kept non-overlapping: a new call carves its range
+ * out of existing entries, so a lookup is a simple containment scan.
  */
 export class ValidationStore {
-  #rules = new Map<string, ValidationRule>();
+  #entries: Entry[] = [];
 
   setValidation(range: CellRange, rule: ValidationRule | null): void {
-    for (let r = range.start.row; r <= range.end.row; r++) {
-      for (let c = range.start.col; c <= range.end.col; c++) {
-        const k = key(r, c);
-        if (rule) this.#rules.set(k, rule);
-        else this.#rules.delete(k);
+    const r0 = Math.min(range.start.row, range.end.row);
+    const r1 = Math.max(range.start.row, range.end.row);
+    const c0 = Math.min(range.start.col, range.end.col);
+    const c1 = Math.max(range.start.col, range.end.col);
+
+    const next: Entry[] = [];
+    for (const e of this.#entries) {
+      if (e.r1 < r0 || e.r0 > r1 || e.c1 < c0 || e.c0 > c1) {
+        next.push(e);
+        continue;
       }
+      // Keep the parts of `e` outside the new range (up to four rectangles).
+      if (e.r0 < r0) next.push({ ...e, r1: r0 - 1 });
+      if (e.r1 > r1) next.push({ ...e, r0: r1 + 1 });
+      const midR0 = Math.max(e.r0, r0);
+      const midR1 = Math.min(e.r1, r1);
+      if (e.c0 < c0) next.push({ ...e, r0: midR0, r1: midR1, c1: c0 - 1 });
+      if (e.c1 > c1) next.push({ ...e, r0: midR0, r1: midR1, c0: c1 + 1 });
     }
+    if (rule) next.push({ r0, c0, r1, c1, rule });
+    this.#entries = next;
   }
 
   clear(): void {
-    this.#rules.clear();
+    this.#entries = [];
   }
 
   getValidation(row: number, col: number): ValidationRule | null {
-    return this.#rules.get(key(row, col)) ?? null;
+    for (const e of this.#entries) {
+      if (row >= e.r0 && row <= e.r1 && col >= e.c0 && col <= e.c1) return e.rule;
+    }
+    return null;
   }
 
   getListOptions(address: CellAddress, rule: ValidationRule): string[] | null {
