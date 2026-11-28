@@ -27,7 +27,30 @@ export function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth:
  * throughout, so wrapping by character is the one strategy that works for
  * both CJK and Latin text without a script-aware line-breaking algorithm.
  */
-export function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+export function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): readonly string[] {
+  // Results depend only on (font, maxWidth, text), so a bounded cache keyed
+  // on those stays valid across value/column-width changes without any
+  // explicit invalidation. Callers must treat the returned array as read-only.
+  const key = `${ctx.font}\u0000${maxWidth}\u0000${text}`;
+  const hit = wrapCache.get(key);
+  if (hit) {
+    wrapCache.delete(key);
+    wrapCache.set(key, hit);
+    return hit;
+  }
+  const result = computeWrapLines(ctx, text, maxWidth);
+  wrapCache.set(key, result);
+  if (wrapCache.size > WRAP_CACHE_LIMIT) {
+    const oldest = wrapCache.keys().next().value;
+    if (oldest !== undefined) wrapCache.delete(oldest);
+  }
+  return result;
+}
+
+const WRAP_CACHE_LIMIT = 5000;
+const wrapCache = new Map<string, readonly string[]>();
+
+function computeWrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   let current = "";
   for (const ch of text) {
