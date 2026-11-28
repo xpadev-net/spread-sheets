@@ -47,6 +47,10 @@ export type SpreadsheetProps = {
   onSelectionChange?: (range: CellRange) => void;
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
+  /** Fires once when a drag-resize of a column ends, if the width changed. */
+  onColumnResize?: (e: { col: number; width: number }) => void;
+  /** Fires once when a drag-resize of a row ends, if the height changed. */
+  onRowResize?: (e: { row: number; height: number }) => void;
 };
 
 export type SpreadsheetHandle = {
@@ -107,13 +111,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, autoFocus = true } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize, autoFocus = true } =
     props;
 
   // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
   // and the imperative handle stable by always calling through the ref.
-  const callbacksRef = useRef({ onChange, onValidationError, onSelectionChange });
-  callbacksRef.current = { onChange, onValidationError, onSelectionChange };
+  const callbacksRef = useRef({ onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize });
+  callbacksRef.current = { onChange, onValidationError, onSelectionChange, onColumnResize, onRowResize };
 
   const dataModelRef = useRef<DataModel | null>(null);
   if (!dataModelRef.current) dataModelRef.current = new DataModel(rows, cols, initialData);
@@ -534,9 +538,17 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }
 
   function handleCanvasPointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (resizingRef.current) {
+    const resize = resizingRef.current;
+    if (resize) {
       resizingRef.current = null;
       canvasRef.current?.releasePointerCapture(e.pointerId);
+      if (resize.type === "col") {
+        const width = gridRenderer.getColWidth(resize.index);
+        if (width !== resize.startSize) callbacksRef.current.onColumnResize?.({ col: resize.index, width });
+      } else {
+        const height = gridRenderer.getRowHeight(resize.index);
+        if (height !== resize.startSize) callbacksRef.current.onRowResize?.({ row: resize.index, height });
+      }
       return;
     }
     dragSelectingRef.current = false;
