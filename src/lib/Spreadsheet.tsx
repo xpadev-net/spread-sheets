@@ -110,6 +110,8 @@ type PointerLike = {
   clientY: number;
   pointerId: number;
   shiftKey: boolean;
+  /** Start a selection without side effects such as toggling a checkbox. */
+  selectionOnly?: boolean;
   preventDefault(): void;
 };
 
@@ -410,7 +412,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
    * caller can re-evaluate what is under the pointer.
    */
   const startAutoScroll = useCallback(
-    (tick: (clientX: number, clientY: number) => void) => {
+    (tick: (clientX: number, clientY: number) => void, axis: "x" | "y" | "both" = "both") => {
       const a = autoScrollRef.current;
       a.tick = tick;
       if (a.raf != null) return;
@@ -426,9 +428,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         const y = a.y - bounds.top;
         let dx = 0;
         let dy = 0;
-        if (x < HEADER_WIDTH) dx = autoScrollSpeed(x - HEADER_WIDTH);
+        if (axis === "y") dx = 0;
+        else if (x < HEADER_WIDTH) dx = autoScrollSpeed(x - HEADER_WIDTH);
         else if (x > container.clientWidth) dx = autoScrollSpeed(x - container.clientWidth);
-        if (y < HEADER_HEIGHT) dy = autoScrollSpeed(y - HEADER_HEIGHT);
+        if (axis === "x") dy = 0;
+        else if (y < HEADER_HEIGHT) dy = autoScrollSpeed(y - HEADER_HEIGHT);
         else if (y > container.clientHeight) dy = autoScrollSpeed(y - container.clientHeight);
         if (dx !== 0 || dy !== 0) {
           container.scrollLeft += dx;
@@ -666,6 +670,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         clientY: e.clientY,
         pointerId: e.pointerId,
         shiftKey: false,
+        selectionOnly: true,
         preventDefault() {},
       };
       clearLongPress();
@@ -728,7 +733,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       dragModeRef.current = headerHit.type;
       autoScrollRef.current.x = e.clientX;
       autoScrollRef.current.y = e.clientY;
-      startAutoScroll(updateDragSelection);
+      // A column header drag only extends horizontally, a row header vertically.
+      startAutoScroll(updateDragSelection, headerHit.type === "col" ? "x" : "y");
       if (headerHit.type === "col") {
         const anchorCol = e.shiftKey ? selectionManager.anchor.col : headerHit.index;
         selectionManager.setRange({
@@ -758,7 +764,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     autoScrollRef.current.y = e.clientY;
     startAutoScroll(updateDragSelection);
     selectionManager.moveTo(address, e.shiftKey);
-    if (!e.shiftKey && validationStore.getValidation(address.row, address.col)?.type === "checkbox") {
+    if (!e.selectionOnly && !e.shiftKey && validationStore.getValidation(address.row, address.col)?.type === "checkbox") {
       toggleCheckbox(address);
     }
     editorRef.current?.focusCatcher();
