@@ -94,7 +94,7 @@ validation pipeline as user edits — an imperative `setValue` on a cell with a
 | `getRangeValues(range): CellValue[][]` | Reads a rectangular range as a 2D array. |
 | `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[] }` | Writes a rectangular range; reports which cells were written vs. rejected. |
 | `getData(): CellValue[][]` | Snapshot of the entire sheet, always `rows` × `cols`. |
-| `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). |
+| `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings. |
 | `setValidation(range, rule \| null)` | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins. |
 | `getValidation(row, col): ValidationRule \| null` | Reads the active rule for a cell. |
 | `getSelection(): CellRange` | Reads the current selection. |
