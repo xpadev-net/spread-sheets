@@ -1374,24 +1374,33 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           const { dRow, dCol } = target;
           const inBounds = (r: number, c: number) =>
             r >= 0 && r <= lastRow && c >= 0 && c <= lastCol;
+          // Next position along the direction, stepping over hidden rows/columns
+          // so they neither count as part of a block nor as a gap.
+          const advance = (r: number, c: number): [number, number] | null => {
+            let nr = r + dRow;
+            let nc = c + dCol;
+            while (
+              inBounds(nr, nc) &&
+              (gridRenderer.isRowHidden(nr) || gridRenderer.isColumnHidden(nc))
+            ) {
+              nr += dRow;
+              nc += dCol;
+            }
+            return inBounds(nr, nc) ? [nr, nc] : null;
+          };
           let r = focus.row;
           let c = focus.col;
-          const nextR = r + dRow;
-          const nextC = c + dCol;
-          if (!inBounds(nextR, nextC)) return;
-          if (!isEmptyCell(r, c) && !isEmptyCell(nextR, nextC)) {
-            while (inBounds(r + dRow, c + dCol) && !isEmptyCell(r + dRow, c + dCol)) {
-              r += dRow;
-              c += dCol;
+          const first = advance(r, c);
+          if (!first) return;
+          if (!isEmptyCell(r, c) && !isEmptyCell(first[0], first[1])) {
+            for (let n = advance(r, c); n && !isEmptyCell(n[0], n[1]); n = advance(r, c)) {
+              [r, c] = n;
             }
           } else {
-            r = nextR;
-            c = nextC;
-            while (inBounds(r, c) && isEmptyCell(r, c)) {
-              r += dRow;
-              c += dCol;
-            }
-            if (!inBounds(r, c)) {
+            let n: [number, number] | null = first;
+            while (n && isEmptyCell(n[0], n[1])) n = advance(n[0], n[1]);
+            if (n) [r, c] = n;
+            else {
               r = dRow > 0 ? lastRow : dRow < 0 ? 0 : focus.row;
               c = dCol > 0 ? lastCol : dCol < 0 ? 0 : focus.col;
             }
