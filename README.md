@@ -79,6 +79,7 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 | `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`. |
 | `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime. |
 | `onChange?` | `(e: CellChangeEvent) => void` | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)). |
+| `onChangeBatch?` | `(events: CellChangeEvent[]) => void` | Fires once per operation (paste, fill, delete, `setRangeValues`, undo/redo, …) with every cell change it committed, after the per-cell `onChange` calls. Not fired when nothing changed. Use it to persist a 10,000-cell paste in one call. |
 | `onValidationError?` | `(e: ValidationErrorEvent) => void` | Fires when a written value fails its cell's validation rule — including `warn`-mode failures, which still commit. |
 | `onSelectionChange?` | `(range: CellRange) => void` | Fires whenever the selected range changes. |
 | `autoFocus?` | `boolean` | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs. |
