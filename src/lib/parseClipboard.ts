@@ -16,7 +16,9 @@ function parseHtmlTable(html: string): string[][] | null {
   const table = doc.querySelector("table");
   if (!table) return null;
   // Only rows belonging to this table, not to tables nested inside cells.
-  const trs = Array.from(table.querySelectorAll("tr")).filter((tr) => tr.closest("table") === table);
+  const trs = Array.from(table.querySelectorAll("tr")).filter(
+    (tr) => tr.closest("table") === table,
+  );
   if (trs.length === 0) return null;
   const rows = trs.map((tr) => {
     const out: string[] = [];

@@ -63,8 +63,17 @@ function computeDestRange(selection: CellRange, target: CellAddress): CellRange 
  * even when the pointer leaves the handle's small hit target.
  */
 export function FillHandle(props: FillHandleProps) {
-  const { corner, selection, isComposingRef, toCellAddress, startAutoScroll, stopAutoScroll, autoScrollPointer, onPreview, onCommitFill } =
-    props;
+  const {
+    corner,
+    selection,
+    isComposingRef,
+    toCellAddress,
+    startAutoScroll,
+    stopAutoScroll,
+    autoScrollPointer,
+    onPreview,
+    onCommitFill,
+  } = props;
   const draggingRef = useRef(false);
   const lastDestRef = useRef<CellRange | null>(null);
 

@@ -1,5 +1,11 @@
 import { useRef, useState } from "react";
-import { Spreadsheet, type SpreadsheetHandle, type SpreadsheetProps, type CellChangeEvent, type ValidationErrorEvent } from "./lib/index.ts";
+import {
+  Spreadsheet,
+  type SpreadsheetHandle,
+  type SpreadsheetProps,
+  type CellChangeEvent,
+  type ValidationErrorEvent,
+} from "./lib/index.ts";
 
 const ROWS = 30;
 const COLS = 8;
@@ -31,7 +37,7 @@ const VALIDATIONS: SpreadsheetProps["validations"] = [
     range: { start: { row: 0, col: 7 }, end: { row: ROWS - 1, col: 7 } },
     rule: { type: "list", values: TAGS, strict: true, multiple: true, mode: "warn" },
   },
-  ];
+];
 
 export function Demo() {
   const sheetRef = useRef<SpreadsheetHandle>(null);
@@ -53,17 +59,26 @@ export function Demo() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%", boxSizing: "border-box" }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        height: "100%",
+        boxSizing: "border-box",
+      }}
+    >
       <div>
         <h1 style={{ fontSize: 18, margin: 0 }}>Spreadsheet library demo</h1>
         <p style={{ margin: "4px 0", color: "#5f6368", fontSize: 13 }}>
-          Column C (fruit): dropdown list validation, warn-only. Column D (score): number 0-100, warn-only. Type
-          Japanese via IME to check composition handling. Drag the small blue handle at the bottom-right of the
-          selection to autofill. Select a range and press Cmd/Ctrl+C to copy, then select a (optionally larger)
-          range and press Cmd/Ctrl+V to paste. Drag a column/row header's edge to resize it. Column E (row 1) has
-          overflowing text — toggle it between ellipsis and wrap below. Column F (done): checkbox cell — click or
-          select + Space/Enter to toggle. Column G (tags): multi-select dropdown — click options to toggle them
-          in, values are stored comma-separated.
+          Column C (fruit): dropdown list validation, warn-only. Column D (score): number 0-100,
+          warn-only. Type Japanese via IME to check composition handling. Drag the small blue handle
+          at the bottom-right of the selection to autofill. Select a range and press Cmd/Ctrl+C to
+          copy, then select a (optionally larger) range and press Cmd/Ctrl+V to paste. Drag a
+          column/row header's edge to resize it. Column E (row 1) has overflowing text — toggle it
+          between ellipsis and wrap below. Column F (done): checkbox cell — click or select +
+          Space/Enter to toggle. Column G (tags): multi-select dropdown — click options to toggle
+          them in, values are stored comma-separated.
         </p>
       </div>
       <div style={{ flex: 1, minHeight: 0, border: "1px solid #dadce0", borderRadius: 4 }}>
