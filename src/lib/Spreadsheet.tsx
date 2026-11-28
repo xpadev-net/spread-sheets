@@ -175,7 +175,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // What a drag-select extends: a plain cell range, or a header drag that
   // extends whole columns/rows regardless of where the pointer strays.
   const dragModeRef = useRef<"cell" | "col" | "row">("cell");
-  const resizingRef = useRef<{ type: "col" | "row"; index: number; startCoord: number; startSize: number } | null>(
+  const resizingRef = useRef<{ type: "col" | "row"; index: number; startCoord: number; startSize: number; moved: boolean } | null>(
     null,
   );
   const rafRef = useRef<number | null>(null);
@@ -541,6 +541,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         index: colBoundary,
         startCoord: e.clientX,
         startSize: gridRenderer.getColWidth(colBoundary),
+        moved: false,
       };
       canvasRef.current?.setPointerCapture(e.pointerId);
       return;
@@ -553,6 +554,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         index: rowBoundary,
         startCoord: e.clientY,
         startSize: gridRenderer.getRowHeight(rowBoundary),
+        moved: false,
       };
       canvasRef.current?.setPointerCapture(e.pointerId);
       return;
@@ -634,6 +636,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   function handleCanvasPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
     const resize = resizingRef.current;
     if (resize) {
+      resize.moved = true;
       if (resize.type === "col") {
         gridRenderer.setColWidth(resize.index, resize.startSize + (e.clientX - resize.startCoord));
       } else {
@@ -676,6 +679,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     if (resize) {
       resizingRef.current = null;
       canvasRef.current?.releasePointerCapture(e.pointerId);
+      // Only a real drag counts: a press-and-release on the boundary can see an
+      // automatic wrap-height refit, which isn't a manual resize.
+      if (!resize.moved) return;
       if (resize.type === "col") {
         const width = gridRenderer.getColWidth(resize.index);
         if (width !== resize.startSize) callbacksRef.current.onColumnResize?.({ col: resize.index, width });
