@@ -14,12 +14,12 @@ import { DataModel } from "./DataModel.ts";
 import { ValidationStore } from "./ValidationStore.ts";
 import { SelectionManager } from "./SelectionManager.ts";
 import { GridRenderer, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
-import { commitCellValue } from "./commitCellValue.ts";
+import { commitCellValue, writeCellValueUnchecked } from "./commitCellValue.ts";
 import { coerceValue } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
 import { parseClipboardData } from "./parseClipboard.ts";
-import { EditorOverlay, type EditorOverlayHandle } from "./EditorOverlay.tsx";
+import { EditorOverlay, type EditorOverlayHandle, type JumpTarget } from "./EditorOverlay.tsx";
 import { DropdownOverlay } from "./DropdownOverlay.tsx";
 import { FillHandle } from "./FillHandle.tsx";
 import { WarningTooltip } from "./WarningTooltip.tsx";
@@ -45,6 +45,8 @@ export type SpreadsheetProps = {
   onChange?: (e: CellChangeEvent) => void;
   onValidationError?: (e: ValidationErrorEvent) => void;
   onSelectionChange?: (range: CellRange) => void;
+  /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
+  autoFocus?: boolean;
 };
 
 export type SpreadsheetHandle = {
@@ -84,7 +86,11 @@ function autoScrollSpeed(overshoot: number): number {
 
 /** TSV is the lingua franca for spreadsheet clipboard interop (Excel/Sheets both read/write it). */
 function toTSV(values: CellValue[][]): string {
-  return values.map((row) => row.map((v) => (v === null ? "" : String(v))).join("\t")).join("\n");
+  const quote = (v: CellValue) => {
+    const s = v === null ? "" : String(v);
+    return /[\t\n\r"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return values.map((row) => row.map(quote).join("\t")).join("\n");
 }
 
 /**
@@ -104,12 +110,23 @@ function splitMultiSelectInput(text: string): { confirmed: string[]; currentToke
   return { confirmed, currentToken };
 }
 
+function sameColumns(a?: ColumnDef[], b?: ColumnDef[]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((x, i) => x.width === b[i].width && x.overflow === b[i].overflow && x.header === b[i].header);
+}
+
 export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(function Spreadsheet(
   props,
   ref,
 ) {
-  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange } =
+  const { rows, cols, columns, initialData, validations, onChange, onValidationError, onSelectionChange, autoFocus = true } =
     props;
+
+  // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
+  // and the imperative handle stable by always calling through the ref.
+  const callbacksRef = useRef({ onChange, onValidationError, onSelectionChange });
+  callbacksRef.current = { onChange, onValidationError, onSelectionChange };
 
   const dataModelRef = useRef<DataModel | null>(null);
   if (!dataModelRef.current) dataModelRef.current = new DataModel(rows, cols, initialData);
@@ -159,6 +176,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   );
   const rafRef = useRef<number | null>(null);
   const clipboardRef = useRef<CellValue[][] | null>(null);
+  // The TSV text last written for clipboardRef, to tell our own copy from an external one.
+  const clipboardTextRef = useRef<string | null>(null);
   // Set right before a dropdown-driven value change (a multi-select pick
   // splicing the picked value into the text) so the resulting onValueChange
   // doesn't reset the arrow/Tab-navigated highlight back to -1 — only an
@@ -186,10 +205,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     () => ({
       dataModel,
       validationStore,
-      onChange: (e: CellChangeEvent) => onChange?.(e),
-      onValidationError: (e: ValidationErrorEvent) => onValidationError?.(e),
+      onChange: (e: CellChangeEvent) => callbacksRef.current.onChange?.(e),
+      onValidationError: (e: ValidationErrorEvent) => callbacksRef.current.onValidationError?.(e),
     }),
-    [dataModel, validationStore, onChange, onValidationError],
+    [dataModel, validationStore],
   );
 
   /**
@@ -200,21 +219,29 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
    */
   function commitCells(
     pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[],
-  ): HistoryBatch {
+  ): { batch: HistoryBatch; rejected: CellAddress[] } {
     const batch: HistoryBatch = [];
+    const rejected: CellAddress[] = [];
     for (const { address, value, source } of pairs) {
       const oldValue = dataModel.getValue(address.row, address.col);
+      // Unchanged writes are not edits: no history entry, no onChange.
+      if (oldValue === value) continue;
       const ok = commitCellValue(address, value, source, commitCtx);
       if (ok) batch.push({ address, oldValue, newValue: value, source });
+      else rejected.push(address);
     }
     if (batch.length > 0) history.push(batch);
-    return batch;
+    return { batch, rejected };
   }
 
   function applyHistoryBatch(batch: HistoryBatch, direction: "undo" | "redo") {
-    for (const entry of batch) {
+    // Undo walks the batch backwards so a cell touched twice ends at its
+    // original value; undo/redo bypass 'reject' rules so history always moves
+    // in lockstep with the data.
+    const entries = direction === "undo" ? [...batch].reverse() : batch;
+    for (const entry of entries) {
       const value = direction === "undo" ? entry.oldValue : entry.newValue;
-      commitCellValue(entry.address, value, entry.source, commitCtx);
+      writeCellValueUnchecked(entry.address, value, direction, commitCtx);
     }
     const rows = batch.map((e) => e.address.row);
     const cols = batch.map((e) => e.address.col);
@@ -344,13 +371,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         scrollToCell(selectionManager.focus.row, selectionManager.focus.col);
       }
       requestRedraw();
-      onSelectionChange?.(range);
+      callbacksRef.current.onSelectionChange?.(range);
     });
     return () => {
       offData();
       offSel();
     };
-  }, [dataModel, selectionManager, requestRedraw, scrollToCell, onSelectionChange]);
+  }, [dataModel, selectionManager, requestRedraw, scrollToCell]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -387,8 +414,37 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }, [requestRedraw]);
 
   useEffect(() => {
-    editorRef.current?.focusCatcher();
+    if (autoFocus) editorRef.current?.focusCatcher();
+    // Mount-only on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Follow rows/cols/columns changes. Layout effect so the next paint already
+  // uses the new geometry. Skipped on mount (the constructors just read them).
+  const appliedGeometryRef = useRef({ rows, cols, columns });
+  useLayoutEffect(() => {
+    const prev = appliedGeometryRef.current;
+    if (prev.rows === rows && prev.cols === cols && sameColumns(prev.columns, columns)) return;
+    appliedGeometryRef.current = { rows, cols, columns };
+    if (prev.rows !== rows || prev.cols !== cols) {
+      dataModel.resize(rows, cols);
+      selectionManager.resize(rows, cols);
+      history.clear();
+    }
+    gridRenderer.reconfigure(columns);
+    drawNow();
+  }, [rows, cols, columns, dataModel, selectionManager, gridRenderer, history, drawNow]);
+
+  // Follow `validations` changes (by reference — memoize it). Replaces all
+  // rules, including ones added at runtime via setValidation.
+  const appliedValidationsRef = useRef(validations);
+  useLayoutEffect(() => {
+    if (appliedValidationsRef.current === validations) return;
+    appliedValidationsRef.current = validations;
+    validationStore.clear();
+    for (const v of validations ?? []) validationStore.setValidation(v.range, v.rule);
+    drawNow();
+  }, [validations, validationStore, drawNow]);
 
   const toCanvasLocal = useCallback((clientX: number, clientY: number): { x: number; y: number } | null => {
     const canvas = canvasRef.current;
@@ -427,7 +483,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       const parts = currentToken !== "" ? [...confirmed, currentToken] : confirmed;
       return parts.length > 0 ? parts.join(", ") : null;
     }
-    return coerceValue(raw);
+    return coerceValue(raw, rule);
   }
 
   function commitEditIfAny() {
@@ -673,6 +729,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const range = selectionManager.getRange();
     const values = dataModel.getRangeValues(range);
     clipboardRef.current = values;
+    clipboardTextRef.current = toTSV(values);
     // Best-effort mirror to the OS clipboard (TSV — what Excel/Sheets read
     // and write) so a copied range can also be pasted outside the app.
     // Failures (denied permission, insecure context) are silent: the
@@ -682,18 +739,123 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
   }
 
+  function handleCut() {
+    if (isComposingRef.current) return;
+    handleCopy();
+    handleDeleteSelection();
+  }
+
+  function handleSelectAll() {
+    if (isComposingRef.current) return;
+    selectionManager.setRange({
+      start: { row: 0, col: 0 },
+      end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+    });
+  }
+
+  function handleCollapseSelection() {
+    selectionManager.moveTo(selectionManager.focus, false);
+  }
+
+  function isEmptyCell(row: number, col: number): boolean {
+    const v = dataModel.getValue(row, col);
+    return v === null || v === undefined || v === "";
+  }
+
+  function handleJump(target: JumpTarget, extend: boolean) {
+    if (isComposingRef.current) return;
+    tabHomeColRef.current = null;
+    const focus = selectionManager.focus;
+    const lastRow = dataModel.rows - 1;
+    const lastCol = dataModel.cols - 1;
+    switch (target.kind) {
+      case "rowStart":
+        selectionManager.moveTo({ row: focus.row, col: 0 }, extend);
+        return;
+      case "rowEnd":
+        selectionManager.moveTo({ row: focus.row, col: lastCol }, extend);
+        return;
+      case "gridStart":
+        selectionManager.moveTo({ row: 0, col: 0 }, extend);
+        return;
+      case "gridEnd": {
+        // Last used cell (bottom-right of the data), like Excel's Ctrl+End.
+        let maxRow = 0;
+        let maxCol = 0;
+        for (let r = 0; r <= lastRow; r++) {
+          for (let c = 0; c <= lastCol; c++) {
+            if (!isEmptyCell(r, c)) {
+              maxRow = Math.max(maxRow, r);
+              maxCol = Math.max(maxCol, c);
+            }
+          }
+        }
+        selectionManager.moveTo({ row: maxRow, col: maxCol }, extend);
+        return;
+      }
+      case "page": {
+        const viewport = containerRef.current?.clientHeight ?? 0;
+        const rowH = Math.max(1, gridRenderer.getRowHeight(focus.row));
+        const pageRows = Math.max(1, Math.floor((viewport - HEADER_HEIGHT) / rowH) - 1);
+        selectionManager.moveBy(target.direction * pageRows, 0, extend);
+        return;
+      }
+      case "edge": {
+        // Excel's Ctrl+Arrow: from a filled cell followed by a filled one,
+        // run to the end of the contiguous block; otherwise skip to the next
+        // filled cell; with nothing ahead, go to the grid edge.
+        const { dRow, dCol } = target;
+        const inBounds = (r: number, c: number) => r >= 0 && r <= lastRow && c >= 0 && c <= lastCol;
+        let r = focus.row;
+        let c = focus.col;
+        const nextR = r + dRow;
+        const nextC = c + dCol;
+        if (!inBounds(nextR, nextC)) return;
+        if (!isEmptyCell(r, c) && !isEmptyCell(nextR, nextC)) {
+          while (inBounds(r + dRow, c + dCol) && !isEmptyCell(r + dRow, c + dCol)) {
+            r += dRow;
+            c += dCol;
+          }
+        } else {
+          r = nextR;
+          c = nextC;
+          while (inBounds(r, c) && isEmptyCell(r, c)) {
+            r += dRow;
+            c += dCol;
+          }
+          if (!inBounds(r, c)) {
+            r = dRow > 0 ? lastRow : dRow < 0 ? 0 : focus.row;
+            c = dCol > 0 ? lastCol : dCol < 0 ? 0 : focus.col;
+          }
+        }
+        selectionManager.moveTo({ row: r, col: c }, extend);
+        return;
+      }
+    }
+  }
+
   function handlePaste(clipboardData: DataTransfer) {
     if (isComposingRef.current) return;
     // Prefer the pasted ClipboardEvent's own data (which can include the
     // text/html <table> flavor an external Google Sheets copy provides)
     // over the in-app clipboard; fall back to the in-app clipboard when the
     // OS clipboard has nothing usable (e.g. writeText was denied on copy).
-    let values: CellValue[][] | null = parseClipboardData(clipboardData);
-    if (!values?.length || !values[0]?.length) values = clipboardRef.current;
-    if (!values?.length || !values[0]?.length) return;
+    // When the OS clipboard still holds exactly what we last copied, use the
+    // typed in-app values so booleans, leading-zero strings etc. survive.
+    const osText = clipboardData.getData("text/plain");
+    const isOwnCopy = clipboardRef.current && clipboardTextRef.current !== null && osText === clipboardTextRef.current;
+    let rawValues: string[][] | null = null;
+    let values: CellValue[][] | null = null;
+    if (isOwnCopy) values = clipboardRef.current;
+    else {
+      rawValues = parseClipboardData(clipboardData);
+      if (!rawValues?.length || !rawValues[0]?.length) values = clipboardRef.current;
+    }
+    const grid: (CellValue | string)[][] | null = values ?? rawValues;
+    if (!grid?.length || !grid[0]?.length) return;
 
-    const srcRows = values.length;
-    const srcCols = values[0].length;
+    const srcRows = grid.length;
+    const srcCols = grid[0].length;
     const selection = selectionManager.getRange();
     const selRows = selection.end.row - selection.start.row + 1;
     const selCols = selection.end.col - selection.start.col + 1;
@@ -705,7 +867,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
     for (let r = selection.start.row; r <= destEndRow; r++) {
       for (let c = selection.start.col; c <= destEndCol; c++) {
-        const value = values[(r - selection.start.row) % srcRows][(c - selection.start.col) % srcCols];
+        const cell = grid[(r - selection.start.row) % srcRows][(c - selection.start.col) % srcCols];
+        // Raw external text is converted per the destination cell's rule; typed in-app values pass through.
+        const value: CellValue =
+          typeof cell === "string" && rawValues ? coerceValue(cell, validationStore.getValidation(r, c)) : cell;
         pairs.push({ address: { row: r, col: c }, value, source: "paste" });
       }
     }
@@ -772,7 +937,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         return dataModel.getValue(row, col);
       },
       setValue(row, col, value) {
-        return commitCells([{ address: { row, col }, value, source: "api" }]).length > 0;
+        return commitCells([{ address: { row, col }, value, source: "api" }]).rejected.length === 0;
       },
       getRangeValues(range) {
         return dataModel.getRangeValues(normalizeRange(range));
@@ -786,13 +951,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             pairs.push({ address: { row: norm.start.row + r, col: norm.start.col + c }, value: rowValues[c], source: "api" });
           }
         }
-        const batch = commitCells(pairs);
-        const appliedKeys = new Set(batch.map((e) => `${e.address.row},${e.address.col}`));
-        const applied: CellAddress[] = [];
-        const rejected: CellAddress[] = [];
-        for (const { address } of pairs) {
-          (appliedKeys.has(`${address.row},${address.col}`) ? applied : rejected).push(address);
-        }
+        const { rejected } = commitCells(pairs);
+        const rejectedKeys = new Set(rejected.map((a) => `${a.row},${a.col}`));
+        const applied = pairs
+          .map((p) => p.address)
+          .filter((a) => !rejectedKeys.has(`${a.row},${a.col}`));
         return { applied, rejected };
       },
       getData() {
@@ -809,13 +972,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             );
           }
         }
-        const pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
-        for (let r = 0; r < data.length; r++) {
-          for (let c = 0; c < data[r].length; c++) {
-            pairs.push({ address: { row: r, col: c }, value: data[r][c], source: "api" });
+        // A programmatic full replacement, not a user edit: skip onChange and
+        // reject rules, drop undo history, and re-evaluate every warning.
+        dataModel.loadSnapshot(data);
+        history.clear();
+        for (let r = 0; r < dataModel.rows; r++) {
+          for (let c = 0; c < dataModel.cols; c++) {
+            const result = validationStore.evaluate({ row: r, col: c }, data[r][c]);
+            if (!result.ok) dataModel.setWarning(r, c, true, result.message);
           }
         }
-        commitCells(pairs);
       },
       setValidation(range, rule) {
         validationStore.setValidation(normalizeRange(range), rule);
@@ -985,6 +1151,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
               selectionManager.moveBy(dRow, dCol, extend);
             }}
             onCopy={handleCopy}
+            onCut={handleCut}
+            onSelectAll={handleSelectAll}
+            onCollapseSelection={handleCollapseSelection}
+            onJump={handleJump}
             onPaste={handlePaste}
             onDeleteSelection={handleDeleteSelection}
             onUndo={handleUndo}

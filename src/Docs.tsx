@@ -226,7 +226,7 @@ function App() {
           [<C key="a">getData(): CellValue[][]</C>, "Snapshot of the entire sheet, always rows × cols."],
           [
             <C key="a">setData(data)</C>,
-            "Replaces the entire sheet. data must be exactly rows × cols (throws RangeError otherwise).",
+            "Replaces the entire sheet. data must be exactly rows × cols (throws RangeError otherwise). A programmatic reset, not a user edit: does not fire onChange, ignores reject rules, clears undo/redo history, and re-evaluates warnings.",
           ],
           [
             <C key="a">setValidation(range, rule | null)</C>,

@@ -72,14 +72,17 @@ parent an explicit width/height (as above), a flex/grid layout, or similar.
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `rows` | `number` | Row count. Fixed for the component's lifetime. |
-| `cols` | `number` | Column count. Fixed for the component's lifetime. |
-| `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). |
-| `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. |
-| `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules applied at mount. Later `setValidation` calls (via the ref) can add/change/remove rules at runtime. |
+| `rows` | `number` | Row count. Changing it resizes the sheet in place: cells beyond the new size are dropped, the selection is clamped, and undo history is cleared. |
+| `cols` | `number` | Column count. Same behaviour as `rows`. |
+| `columns?` | `ColumnDef[]` | Per-column config, indexed by column. See [`ColumnDef`](#columndef). Re-applied when its `width`/`overflow`/`header` values change (inline literals are fine); this resets runtime column resizes. |
+| `initialData?` | `CellValue[][]` | Initial cell values, `rows` × `cols`. `null` entries are empty cells. Read **only at mount** — to replace data later use `setData()` or change `key`. |
+| `validations?` | `{ range: CellRange; rule: ValidationRule }[]` | Validation rules. Re-applied when the array reference changes (memoize it), replacing all rules including ones set via `setValidation`. `setValidation` (via the ref) can still add/change/remove rules at runtime. |
 | `onChange?` | `(e: CellChangeEvent) => void` | Fires on every committed cell write, from any source (see [`CellChangeEvent`](#cellchangeevent)). |
 | `onValidationError?` | `(e: ValidationErrorEvent) => void` | Fires when a written value fails its cell's validation rule — including `warn`-mode failures, which still commit. |
 | `onSelectionChange?` | `(range: CellRange) => void` | Fires whenever the selected range changes. |
+| `autoFocus?` | `boolean` | Focus the grid on mount. Default `true`; pass `false` to avoid stealing focus from other inputs. |
+
+Callbacks may be inline functions; the latest one is always used without re-subscribing.
 
 ## Imperative API (`SpreadsheetHandle`)
 
@@ -94,7 +97,7 @@ validation pipeline as user edits — an imperative `setValue` on a cell with a
 | `getRangeValues(range): CellValue[][]` | Reads a rectangular range as a 2D array. |
 | `setRangeValues(range, values): { applied: CellAddress[]; rejected: CellAddress[] }` | Writes a rectangular range; reports which cells were written vs. rejected. |
 | `getData(): CellValue[][]` | Snapshot of the entire sheet, always `rows` × `cols`. |
-| `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). |
+| `setData(data)` | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings. |
 | `setValidation(range, rule \| null)` | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins. |
 | `getValidation(row, col): ValidationRule \| null` | Reads the active rule for a cell. |
 | `getSelection(): CellRange` | Reads the current selection. |

@@ -28,6 +28,11 @@ export class HistoryManager {
     this.#redoStack = [];
   }
 
+  clear(): void {
+    this.#undoStack = [];
+    this.#redoStack = [];
+  }
+
   canUndo(): boolean {
     return this.#undoStack.length > 0;
   }
