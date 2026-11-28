@@ -27,6 +27,10 @@ export class ValidationStore {
     }
   }
 
+  clear(): void {
+    this.#rules.clear();
+  }
+
   getValidation(row: number, col: number): ValidationRule | null {
     return this.#rules.get(key(row, col)) ?? null;
   }
