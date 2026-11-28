@@ -7,6 +7,10 @@ export type DropdownOverlayProps = {
   multiple?: boolean;
   /** Currently-selected values, only used when `multiple` is true. */
   selectedValues?: string[];
+  /** DOM id of the listbox; the editor references it via aria-controls. */
+  id: string;
+  /** Builds the DOM id of an option; the editor references the highlighted one via aria-activedescendant. */
+  optionId: (index: number) => string;
 };
 
 /**
@@ -17,10 +21,14 @@ export type DropdownOverlayProps = {
  * `<button>`.
  */
 export function DropdownOverlay(props: DropdownOverlayProps) {
-  const { rect, options, highlightedIndex, onSelect, multiple, selectedValues } = props;
+  const { rect, options, highlightedIndex, onSelect, multiple, selectedValues, id, optionId } = props;
 
   return (
     <div
+      id={id}
+      role="listbox"
+      aria-label="候補"
+      aria-multiselectable={multiple ? true : undefined}
       className="ss-dropdown-overlay"
       style={{
         position: "absolute",
@@ -29,28 +37,33 @@ export function DropdownOverlay(props: DropdownOverlayProps) {
         minWidth: rect.width,
         maxHeight: 220,
         overflowY: "auto",
-        background: "#fff",
-        border: "1px solid #dadce0",
+        background: "var(--ss-popup-bg, #fff)",
+        color: "var(--ss-text, #1f1f1f)",
+        border: "1px solid var(--ss-popup-border, #dadce0)",
         borderRadius: 4,
-        boxShadow: "0 2px 6px rgba(0,0,0,0.2)",
+        boxShadow: "0 2px 6px var(--ss-shadow, rgba(0,0,0,0.2))",
         zIndex: 20,
       }}
     >
       {options.map((option, index) => {
         const checked = multiple ? (selectedValues?.includes(option) ?? false) : false;
+        const highlighted = index === highlightedIndex;
         return (
           <div
             key={option}
+            id={optionId(index)}
+            role="option"
+            aria-selected={multiple ? checked : highlighted}
             className="ss-dropdown-option"
             style={{
               padding: "6px 10px",
               fontSize: 13,
-              fontFamily: "system-ui, sans-serif",
+              fontFamily: "inherit",
               cursor: "pointer",
               display: multiple ? "flex" : undefined,
               alignItems: multiple ? "center" : undefined,
               gap: multiple ? 8 : undefined,
-              background: index === highlightedIndex ? "#e8f0fe" : "transparent",
+              background: highlighted ? "var(--ss-option-highlight, #e8f0fe)" : "transparent",
               whiteSpace: "nowrap",
             }}
             // pointerdown + preventDefault (not a focusable button's click) so
@@ -62,13 +75,14 @@ export function DropdownOverlay(props: DropdownOverlayProps) {
           >
             {multiple && (
               <span
+                aria-hidden="true"
                 style={{
                   width: 14,
                   height: 14,
                   flexShrink: 0,
-                  border: `1.5px solid ${checked ? "#1a73e8" : "#5f6368"}`,
+                  border: `1.5px solid ${checked ? "var(--ss-accent, #1a73e8)" : "var(--ss-checkbox-border, #5f6368)"}`,
                   borderRadius: 3,
-                  background: checked ? "#1a73e8" : "#fff",
+                  background: checked ? "var(--ss-accent, #1a73e8)" : "var(--ss-popup-bg, #fff)",
                   display: "inline-block",
                 }}
               />
