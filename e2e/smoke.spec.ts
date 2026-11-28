@@ -32,6 +32,9 @@ test("IME composition is not committed until it ends", async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.imeSetComposition", { text: "にほん", selectionStart: 3, selectionEnd: 3 });
   await expect(log(page)).toHaveCount(0);
+  // Enter while composing must not commit (composition freeze invariant).
+  await page.keyboard.press("Enter");
+  await expect(log(page)).toHaveCount(0);
   await cdp.send("Input.insertText", { text: "日本" });
   await page.keyboard.press("Enter");
   await expect(log(page).first()).toContainText("日本");
@@ -44,7 +47,14 @@ test("paste writes multiple cells from tab-separated text", async ({ page, conte
   await page.keyboard.press("ControlOrMeta+v");
   await expect(log(page).first()).toBeVisible();
   await expect(log(page)).toHaveCount(4);
-  await expect(page.getByText('-> "d"')).toBeVisible();
+  for (const [row, col, value] of [
+    [0, 0, "a"],
+    [0, 1, "b"],
+    [1, 0, "c"],
+    [1, 1, "d"],
+  ] as const) {
+    await expect(page.getByText(`@(${row},${col}) [paste] null -> "${value}"`)).toBeVisible();
+  }
 });
 
 test("undo reverts a committed edit", async ({ page }) => {
