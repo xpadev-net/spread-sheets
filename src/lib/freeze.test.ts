@@ -40,3 +40,49 @@ describe("frozen rows and columns", () => {
     expect(g.getFrozen()).toEqual({ rows: 2, cols: 2 });
   });
 });
+
+describe("frozen strip limits and resize hit-testing", () => {
+  it("never lets the frozen strip take the whole viewport", () => {
+    const g = new GridRenderer(
+      new DataModel(5, 10),
+      Array.from({ length: 10 }, () => ({ width: 100 })),
+    );
+    g.setFrozen(0, 5);
+    const ctx = {
+      save() {},
+      restore() {},
+      clearRect() {},
+      fillRect() {},
+      strokeRect() {},
+      beginPath() {},
+      rect() {},
+      clip() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+      fill() {},
+      closePath() {},
+      fillText() {},
+      measureText: () => ({ width: 10 }),
+    } as unknown as CanvasRenderingContext2D;
+    g.draw(ctx, {
+      scrollLeft: 0,
+      scrollTop: 0,
+      viewportWidth: 320,
+      viewportHeight: 200,
+      selection: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+      activeCell: { row: 0, col: 0 },
+    });
+    // 320 - header - 48px minimum pane leaves room for two 100px columns only.
+    expect(g.getEffectiveFrozen().cols).toBe(2);
+    expect(g.getFrozen().cols).toBe(5);
+  });
+
+  it("resizes the frozen column at the divider, not a covered scrolled edge", () => {
+    const g = make();
+    // Frozen strip is 200px; scrolled by 100, column 2's right edge (300) sits at x=200 -> covered by the divider.
+    expect(g.hitTestColumnBoundary(HEADER_WIDTH + 200, 5, 100)).toBe(1);
+    // Past the divider, scrolled column 3's right edge (400 - 100 = 300).
+    expect(g.hitTestColumnBoundary(HEADER_WIDTH + 300, 5, 100)).toBe(3);
+  });
+});

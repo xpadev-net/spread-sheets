@@ -548,7 +548,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         let { left: sl, top: st } = scrollRef.current;
         // Frozen rows/columns never scroll and cover the leading strip of the
         // viewport, so scrolled cells must clear that strip.
-        const frozen = gridRenderer.getFrozen();
+        const frozen = gridRenderer.getEffectiveFrozen();
         const fw = gridRenderer.frozenWidth();
         const fh = gridRenderer.frozenHeight();
         if (col >= frozen.cols) {
@@ -757,7 +757,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
     useLayoutEffect(() => {
       gridRenderer.setFrozen(freezeRows, freezeCols);
       drawNow();
-    }, [freezeRows, freezeCols, rows, cols, gridRenderer, drawNow]);
+    }, [freezeRows, freezeCols, gridRenderer, drawNow]);
 
     // `align` / `format` are presentation only: apply them on every `columns`
     // change without the geometry reset above (which would drop runtime resizes).
@@ -1763,6 +1763,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         gridRenderer.getRowHeight(selection.end.row),
     };
 
+    // The handle is a DOM control above the canvas: hide it when the
+    // selection's corner is scrolled out underneath a frozen strip, or a
+    // drag from it would act on cells the user can't see.
+    const effFrozen = gridRenderer.getEffectiveFrozen();
+    const fillHidden =
+      (selection.end.col >= effFrozen.cols &&
+        fillCorner.x <= HEADER_WIDTH + gridRenderer.frozenWidth()) ||
+      (selection.end.row >= effFrozen.rows &&
+        fillCorner.y <= HEADER_HEIGHT + gridRenderer.frozenHeight());
+
     let fillPreviewStyle: React.CSSProperties | null = null;
     if (fillPreview) {
       const startRect = gridRenderer.cellRect(fillPreview.start, scrollLeft, scrollTop);
@@ -1948,7 +1958,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
                   }
                 }}
               />
-              {!editing && (
+              {!editing && !fillHidden && (
                 <FillHandle
                   onContextMenu={handleCanvasContextMenu}
                   corner={fillCorner}

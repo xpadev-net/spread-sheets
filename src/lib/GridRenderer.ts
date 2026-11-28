@@ -16,6 +16,8 @@ export const HEADER_HEIGHT = 24;
 export const HEADER_WIDTH = 44;
 export const MIN_COL_WIDTH = 24;
 export const MIN_ROW_HEIGHT = 16;
+/** Least viewport size (px) the scrolling pane keeps when frozen strips are large. */
+const MIN_SCROLL_PANE = 48;
 export const CHECKBOX_SIZE = 14;
 const RESIZE_HIT_TOLERANCE = 4;
 
@@ -76,6 +78,9 @@ export class GridRenderer {
   // the size to restore on show.
   #freezeRows = 0;
   #freezeCols = 0;
+  // Last drawn viewport size, used to cap how much of it the frozen strips may take.
+  #viewW = 0;
+  #viewH = 0;
   #hiddenCols = new Map<number, number>();
   #hiddenRows = new Map<number, number>();
   // true until the row is explicitly resized (drag or the setRowHeight
@@ -329,10 +334,12 @@ export class GridRenderer {
     // columns — the cheap estimate that keeps the first paint fast; the
     // background pass settles them afterwards.
     const wrapCols: number[] = [];
+    for (let c = 0; c < this.getEffectiveFrozen().cols; c++)
+      if (this.#overflow[c] === "wrap") wrapCols.push(c);
     for (let c = visible.startCol; c <= visible.endCol; c++)
       if (this.#overflow[c] === "wrap") wrapCols.push(c);
     if (wrapCols.length > 0) this.#everFit = true;
-    for (let r = 0; r < this.#freezeRows; r++) {
+    for (let r = this.#fitCursor; r < this.getEffectiveFrozen().rows; r++) {
       if (!this.#autoRowHeight[r] || this.#hiddenRows.has(r)) continue;
       const desired = this.#fitHeight(ctx, r, wrapCols);
       if (desired > this.getRowHeight(r)) this.#applyRowHeight(r, desired);
@@ -461,13 +468,31 @@ export class GridRenderer {
     this.#freezeCols = Math.max(0, Math.min(cols, this.#dataModel.cols - 1));
   }
 
+  /**
+   * Frozen counts actually applied: the requested counts, reduced so the
+   * scrolling pane keeps at least MIN_SCROLL_PANE px of the viewport.
+   */
+  getEffectiveFrozen(): { rows: number; cols: number } {
+    let cols = this.#freezeCols;
+    let rows = this.#freezeRows;
+    if (this.#viewW > 0) {
+      const limit = this.#viewW - HEADER_WIDTH - MIN_SCROLL_PANE;
+      while (cols > 0 && this.#colOffsets[cols] > limit) cols--;
+    }
+    if (this.#viewH > 0) {
+      const limit = this.#viewH - HEADER_HEIGHT - MIN_SCROLL_PANE;
+      while (rows > 0 && this.#rowOffsets[rows] > limit) rows--;
+    }
+    return { rows, cols };
+  }
+
   /** Total width of the frozen columns (0 when none). */
   frozenWidth(): number {
-    return this.#colOffsets[this.#freezeCols] ?? 0;
+    return this.#colOffsets[this.getEffectiveFrozen().cols] ?? 0;
   }
 
   frozenHeight(): number {
-    return this.#rowOffsets[this.#freezeRows] ?? 0;
+    return this.#rowOffsets[this.getEffectiveFrozen().rows] ?? 0;
   }
 
   /** Content-space x for a canvas x (header offset removed), undoing scroll only outside the frozen strip. */
@@ -483,11 +508,15 @@ export class GridRenderer {
 
   /** Canvas x of a column's left edge. */
   colScreenX(col: number, scrollLeft: number): number {
-    return HEADER_WIDTH + this.getColX(col) - (col < this.#freezeCols ? 0 : scrollLeft);
+    return (
+      HEADER_WIDTH + this.getColX(col) - (col < this.getEffectiveFrozen().cols ? 0 : scrollLeft)
+    );
   }
 
   rowScreenY(row: number, scrollTop: number): number {
-    return HEADER_HEIGHT + this.getRowY(row) - (row < this.#freezeRows ? 0 : scrollTop);
+    return (
+      HEADER_HEIGHT + this.getRowY(row) - (row < this.getEffectiveFrozen().rows ? 0 : scrollTop)
+    );
   }
 
   getVisibleRange(
@@ -498,9 +527,15 @@ export class GridRenderer {
   ): VisibleRange {
     // Frozen rows/cols are always drawn separately; the scrolling range
     // starts after them (and after whatever the frozen strip covers).
-    const startRow = Math.max(this.#freezeRows, this.#rowAt(scrollTop + this.frozenHeight()));
+    const startRow = Math.max(
+      this.getEffectiveFrozen().rows,
+      this.#rowAt(scrollTop + this.frozenHeight()),
+    );
     const endRow = Math.min(this.#dataModel.rows - 1, this.#rowAt(scrollTop + viewportHeight));
-    const startCol = Math.max(this.#freezeCols, this.#colAt(scrollLeft + this.frozenWidth()));
+    const startCol = Math.max(
+      this.getEffectiveFrozen().cols,
+      this.#colAt(scrollLeft + this.frozenWidth()),
+    );
     const endCol = Math.min(this.#dataModel.cols - 1, this.#colAt(scrollLeft + viewportWidth));
     return { startRow, endRow, startCol, endCol };
   }
@@ -567,11 +602,17 @@ export class GridRenderer {
    */
   hitTestColumnBoundary(canvasX: number, canvasY: number, scrollLeft: number): number | null {
     if (canvasY >= HEADER_HEIGHT || canvasX < HEADER_WIDTH) return null;
-    const x = this.#contentX(canvasX, scrollLeft);
-    const col = this.#colAt(x);
-    for (const candidate of [col, col - 1]) {
+    const fc = this.getEffectiveFrozen().cols;
+    const col = this.#colAt(this.#contentX(canvasX, scrollLeft));
+    // The last frozen column's edge (the divider) has priority; scrolled
+    // edges hidden under the frozen strip are not candidates.
+    const candidates = fc > 0 ? [fc - 1, col, col - 1] : [col, col - 1];
+    for (const candidate of candidates) {
       if (candidate < 0 || candidate >= this.#dataModel.cols) continue;
-      if (Math.abs(x - this.#colOffsets[candidate + 1]) <= RESIZE_HIT_TOLERANCE) return candidate;
+      const edge =
+        HEADER_WIDTH + this.#colOffsets[candidate + 1] - (candidate < fc ? 0 : scrollLeft);
+      if (candidate >= fc && edge <= HEADER_WIDTH + this.frozenWidth()) continue;
+      if (Math.abs(canvasX - edge) <= RESIZE_HIT_TOLERANCE) return candidate;
     }
     return null;
   }
@@ -582,11 +623,15 @@ export class GridRenderer {
    */
   hitTestRowBoundary(canvasX: number, canvasY: number, scrollTop: number): number | null {
     if (canvasX >= HEADER_WIDTH || canvasY < HEADER_HEIGHT) return null;
-    const y = this.#contentY(canvasY, scrollTop);
-    const row = this.#rowAt(y);
-    for (const candidate of [row, row - 1]) {
+    const fr = this.getEffectiveFrozen().rows;
+    const row = this.#rowAt(this.#contentY(canvasY, scrollTop));
+    const candidates = fr > 0 ? [fr - 1, row, row - 1] : [row, row - 1];
+    for (const candidate of candidates) {
       if (candidate < 0 || candidate >= this.#dataModel.rows) continue;
-      if (Math.abs(y - this.#rowOffsets[candidate + 1]) <= RESIZE_HIT_TOLERANCE) return candidate;
+      const edge =
+        HEADER_HEIGHT + this.#rowOffsets[candidate + 1] - (candidate < fr ? 0 : scrollTop);
+      if (candidate >= fr && edge <= HEADER_HEIGHT + this.frozenHeight()) continue;
+      if (Math.abs(canvasY - edge) <= RESIZE_HIT_TOLERANCE) return candidate;
     }
     return null;
   }
@@ -741,6 +786,8 @@ export class GridRenderer {
   draw(ctx: CanvasRenderingContext2D, params: DrawParams): void {
     const { scrollLeft, scrollTop, viewportWidth, viewportHeight, selection, activeCell } = params;
     const theme = params.theme ?? DEFAULT_THEME;
+    this.#viewW = viewportWidth;
+    this.#viewH = viewportHeight;
 
     ctx.save();
     ctx.clearRect(0, 0, viewportWidth, viewportHeight);
@@ -787,8 +834,8 @@ export class GridRenderer {
       Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
     const scrolledRows = range(visible.startRow, visible.endRow);
     const scrolledCols = range(visible.startCol, visible.endCol);
-    const frozenRows = range(0, this.#freezeRows - 1);
-    const frozenCols = range(0, this.#freezeCols - 1);
+    const frozenRows = range(0, this.getEffectiveFrozen().rows - 1);
+    const frozenCols = range(0, this.getEffectiveFrozen().cols - 1);
     const passes = [
       { rows: scrolledRows, cols: scrolledCols, frozenR: false, frozenC: false },
       { rows: scrolledRows, cols: frozenCols, frozenR: false, frozenC: true },
