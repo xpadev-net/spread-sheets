@@ -1162,7 +1162,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // Multi-select filters by the trailing token currently being typed (not
   // the whole comma-list) so already-confirmed picks don't hide the rest
   // of the options; single-select filters by the whole typed text.
-  const multiInput = isMultiListEditing ? splitMultiSelectInput(filterText) : null;
+  const multiInput = isMultiListEditing ? splitMultiSelectInput(filterText, activeRule.separator ?? ",") : null;
   const dropdownOptions = isListEditing
     ? multiInput
       ? allListOptions.filter(
