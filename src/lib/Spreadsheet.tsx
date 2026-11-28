@@ -149,6 +149,12 @@ export type SpreadsheetHandle = {
   setColumnWidth: (col: number, width: number) => void;
   getRowHeight: (row: number) => number;
   setRowHeight: (row: number, height: number) => void;
+  /** Hides (zero width) or shows a column; its data, validation and width are kept. */
+  setColumnHidden: (col: number, hidden: boolean) => void;
+  isColumnHidden: (col: number) => boolean;
+  /** Hides (zero height) or shows a row. Hidden rows are skipped by keyboard navigation. */
+  setRowHidden: (row: number, hidden: boolean) => void;
+  isRowHidden: (row: number) => boolean;
   getColumnOverflow: (col: number) => TextOverflowMode;
   setColumnOverflow: (col: number, mode: TextOverflowMode) => void;
 };
@@ -210,7 +216,11 @@ function sameColumns(a?: ColumnDef[], b?: ColumnDef[]): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
   return a.every(
-    (x, i) => x.width === b[i].width && x.overflow === b[i].overflow && x.header === b[i].header,
+    (x, i) =>
+      x.width === b[i].width &&
+      x.overflow === b[i].overflow &&
+      x.header === b[i].header &&
+      x.hidden === b[i].hidden,
   );
 }
 
@@ -299,6 +309,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
     if (!gridRendererRef.current)
       gridRendererRef.current = new GridRenderer(dataModel, columns, validationStore);
     const gridRenderer = gridRendererRef.current;
+    selectionManager.setHiddenPredicate((axis, index) =>
+      axis === "row" ? gridRenderer.isRowHidden(index) : gridRenderer.isColumnHidden(index),
+    );
 
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1619,6 +1632,20 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         },
         getColumnOverflow(col) {
           return gridRenderer.getColumnOverflow(col);
+        },
+        setColumnHidden(col, hidden) {
+          gridRenderer.setColumnHidden(col, hidden);
+          requestRedraw();
+        },
+        isColumnHidden(col) {
+          return gridRenderer.isColumnHidden(col);
+        },
+        setRowHidden(row, hidden) {
+          gridRenderer.setRowHidden(row, hidden);
+          requestRedraw();
+        },
+        isRowHidden(row) {
+          return gridRenderer.isRowHidden(row);
         },
         setColumnOverflow(col, mode) {
           gridRenderer.setColumnOverflow(col, mode);

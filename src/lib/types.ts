@@ -113,6 +113,8 @@ export type ColumnDef = {
   header?: string;
   /** Overflow behavior for text wider than the column. Defaults to 'ellipsis'. */
   overflow?: TextOverflowMode;
+  /** Start the column hidden (zero width). Toggle at runtime with `setColumnHidden`. */
+  hidden?: boolean;
   /**
    * Horizontal text alignment. When unset, numbers are right-aligned and
    * everything else left-aligned.

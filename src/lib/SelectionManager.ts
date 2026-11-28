@@ -8,6 +8,7 @@ export class SelectionManager {
   #cols: number;
   #anchor: CellAddress = { row: 0, col: 0 };
   #focus: CellAddress = { row: 0, col: 0 };
+  #isHidden: (axis: "row" | "col", index: number) => boolean = () => false;
   #listeners = new Set<SelectionChangeListener>();
 
   constructor(rows: number, cols: number) {
@@ -58,8 +59,27 @@ export class SelectionManager {
     this.#notify();
   }
 
+  /** Rows/columns for which this returns true are stepped over by `moveBy`. */
+  setHiddenPredicate(isHidden: (axis: "row" | "col", index: number) => boolean): void {
+    this.#isHidden = isHidden;
+  }
+
   moveBy(dRow: number, dCol: number, extend: boolean): void {
-    this.moveTo({ row: this.#focus.row + dRow, col: this.#focus.col + dCol }, extend);
+    // Steps over hidden rows/columns; stays put when only hidden ones remain.
+    const step = (axis: "row" | "col", from: number, delta: number, max: number): number => {
+      if (delta === 0) return from;
+      const dir = Math.sign(delta);
+      let index = from + delta;
+      while (index >= 0 && index < max && this.#isHidden(axis, index)) index += dir;
+      if (index >= 0 && index < max) return index;
+      // Ran off the end: settle on the last visible index, never moving backwards.
+      let edge = dir > 0 ? max - 1 : 0;
+      while (edge !== from && this.#isHidden(axis, edge)) edge -= dir;
+      return dir > 0 ? Math.max(edge, from) : Math.min(edge, from);
+    };
+    const row = step("row", this.#focus.row, dRow, this.#rows);
+    const col = step("col", this.#focus.col, dCol, this.#cols);
+    this.moveTo({ row, col }, extend);
   }
 
   onChange(listener: SelectionChangeListener): () => void {

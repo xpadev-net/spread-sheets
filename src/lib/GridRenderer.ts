@@ -72,6 +72,10 @@ export class GridRenderer {
   #align: ColumnDef["align"][] = [];
   #format: ColumnDef["format"][] = [];
   #defaultRowHeight: number;
+  // Hidden rows/columns keep a zero-size slot in the offsets; the map holds
+  // the size to restore on show.
+  #hiddenCols = new Map<number, number>();
+  #hiddenRows = new Map<number, number>();
   // true until the row is explicitly resized (drag or the setRowHeight
   // API) — while true, wrap-mode overflow auto-grows the row to fit.
   #autoRowHeight: boolean[];
@@ -110,6 +114,36 @@ export class GridRenderer {
       this.#autoRowHeight.push(true);
     }
     this.#fitDirty = this.#overflow.includes("wrap");
+    for (let c = 0; c < dataModel.cols; c++)
+      if (columns?.[c]?.hidden) this.setColumnHidden(c, true);
+  }
+
+  isColumnHidden(col: number): boolean {
+    return this.#hiddenCols.has(col);
+  }
+
+  isRowHidden(row: number): boolean {
+    return this.#hiddenRows.has(row);
+  }
+
+  /** Collapses the column to zero width (or restores its previous width). */
+  setColumnHidden(col: number, hidden: boolean): void {
+    if (hidden === this.#hiddenCols.has(col)) return;
+    const width = this.getColWidth(col);
+    const delta = hidden ? -width : this.#hiddenCols.get(col)!;
+    if (hidden) this.#hiddenCols.set(col, width);
+    else this.#hiddenCols.delete(col);
+    for (let i = col + 1; i < this.#colOffsets.length; i++) this.#colOffsets[i] += delta;
+    this.invalidateRowFit();
+  }
+
+  setRowHidden(row: number, hidden: boolean): void {
+    if (hidden === this.#hiddenRows.has(row)) return;
+    const height = this.getRowHeight(row);
+    const delta = hidden ? -height : this.#hiddenRows.get(row)!;
+    if (hidden) this.#hiddenRows.set(row, height);
+    else this.#hiddenRows.delete(row);
+    for (let i = row + 1; i < this.#rowOffsets.length; i++) this.#rowOffsets[i] += delta;
   }
 
   /**
@@ -122,7 +156,11 @@ export class GridRenderer {
     const { rows, cols } = this.#dataModel;
     const heights: number[] = [];
     const auto = this.#autoRowHeight;
-    for (let r = 0; r < Math.min(rows, auto.length); r++) heights.push(this.getRowHeight(r));
+    const hiddenRows = this.#hiddenRows;
+    for (let r = 0; r < Math.min(rows, auto.length); r++)
+      heights.push(hiddenRows.get(r) ?? this.getRowHeight(r));
+    this.#hiddenRows = new Map();
+    this.#hiddenCols = new Map();
     this.#colOffsets = [0];
     this.#overflow = [];
     this.#align = [];
@@ -141,6 +179,10 @@ export class GridRenderer {
       this.#rowOffsets.push(this.#rowOffsets[r] + (heights[r] ?? this.#defaultRowHeight));
       this.#autoRowHeight.push(auto[r] ?? true);
     }
+    // Rows keep their hidden state; columns take it from `columns` again,
+    // like their widths.
+    for (const r of hiddenRows.keys()) if (r < rows) this.setRowHidden(r, true);
+    for (let c = 0; c < cols; c++) if (columns?.[c]?.hidden) this.setColumnHidden(c, true);
     this.invalidateRowFit();
   }
 
@@ -160,21 +202,39 @@ export class GridRenderer {
     };
     if (axis === "row") {
       const heights: number[] = [];
-      for (let r = 0; r < this.#autoRowHeight.length; r++) heights.push(this.getRowHeight(r));
+      for (let r = 0; r < this.#autoRowHeight.length; r++)
+        heights.push(this.#hiddenRows.get(r) ?? this.getRowHeight(r));
+      const hidden = splice(
+        heights.map((_, r) => this.#hiddenRows.has(r)),
+        false,
+      );
       const h = splice(heights, this.#defaultRowHeight);
       this.#autoRowHeight = splice(this.#autoRowHeight, true);
       this.#rowOffsets = [0];
-      for (let r = 0; r < h.length; r++) this.#rowOffsets.push(this.#rowOffsets[r] + h[r]);
+      this.#hiddenRows = new Map();
+      for (let r = 0; r < h.length; r++) {
+        this.#rowOffsets.push(this.#rowOffsets[r] + (hidden[r] ? 0 : h[r]));
+        if (hidden[r]) this.#hiddenRows.set(r, h[r]);
+      }
     } else {
       const widths: number[] = [];
-      for (let c = 0; c < this.#overflow.length; c++) widths.push(this.getColWidth(c));
+      for (let c = 0; c < this.#overflow.length; c++)
+        widths.push(this.#hiddenCols.get(c) ?? this.getColWidth(c));
+      const hidden = splice(
+        widths.map((_, c) => this.#hiddenCols.has(c)),
+        false,
+      );
       const w = splice(widths, DEFAULT_COL_WIDTH);
       this.#overflow = splice(this.#overflow, "ellipsis" as TextOverflowMode);
       this.#align = splice(this.#align, undefined);
       this.#format = splice(this.#format, undefined);
       this.#headers = splice(this.#headers, undefined);
       this.#colOffsets = [0];
-      for (let c = 0; c < w.length; c++) this.#colOffsets.push(this.#colOffsets[c] + w[c]);
+      this.#hiddenCols = new Map();
+      for (let c = 0; c < w.length; c++) {
+        this.#colOffsets.push(this.#colOffsets[c] + (hidden[c] ? 0 : w[c]));
+        if (hidden[c]) this.#hiddenCols.set(c, w[c]);
+      }
     }
     this.invalidateRowFit();
   }
@@ -218,6 +278,10 @@ export class GridRenderer {
 
   setColWidth(col: number, width: number): void {
     const clamped = Math.max(MIN_COL_WIDTH, width);
+    if (this.#hiddenCols.has(col)) {
+      this.#hiddenCols.set(col, clamped);
+      return;
+    }
     const delta = clamped - this.getColWidth(col);
     if (delta === 0) return;
     for (let i = col + 1; i < this.#colOffsets.length; i++) this.#colOffsets[i] += delta;
@@ -232,6 +296,10 @@ export class GridRenderer {
 
   #applyRowHeight(row: number, height: number): void {
     const clamped = Math.max(MIN_ROW_HEIGHT, height);
+    if (this.#hiddenRows.has(row)) {
+      this.#hiddenRows.set(row, clamped);
+      return;
+    }
     const delta = clamped - this.getRowHeight(row);
     if (delta === 0) return;
     for (let i = row + 1; i < this.#rowOffsets.length; i++) this.#rowOffsets[i] += delta;
@@ -255,7 +323,7 @@ export class GridRenderer {
       if (this.#overflow[c] === "wrap") wrapCols.push(c);
     if (wrapCols.length > 0) this.#everFit = true;
     for (let r = Math.max(visible.startRow, this.#fitCursor); r <= visible.endRow; r++) {
-      if (!this.#autoRowHeight[r]) continue;
+      if (!this.#autoRowHeight[r] || this.#hiddenRows.has(r)) continue;
       const desired = this.#fitHeight(ctx, r, wrapCols);
       if (desired > this.getRowHeight(r)) this.#applyRowHeight(r, desired);
     }
@@ -607,9 +675,11 @@ export class GridRenderer {
     for (let r = visible.startRow; r <= visible.endRow; r++) {
       const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
       const rowHeight = this.getRowHeight(r);
+      if (rowHeight === 0) continue;
       for (let c = visible.startCol; c <= visible.endCol; c++) {
         const x = HEADER_WIDTH + this.getColX(c) - scrollLeft;
         const width = this.getColWidth(c);
+        if (width === 0) continue;
         ctx.strokeRect(x + 0.5, y + 0.5, width, rowHeight);
 
         const value = this.#dataModel.getValue(r, c);
@@ -676,6 +746,7 @@ export class GridRenderer {
     for (let c = visible.startCol; c <= visible.endCol; c++) {
       const x = HEADER_WIDTH + this.getColX(c) - scrollLeft;
       const width = this.getColWidth(c);
+      if (width === 0) continue;
       const selected = c >= selection.start.col && c <= selection.end.col;
       if (selected) {
         ctx.fillStyle = theme.headerSelectedBg;
@@ -694,6 +765,7 @@ export class GridRenderer {
     for (let r = visible.startRow; r <= visible.endRow; r++) {
       const y = HEADER_HEIGHT + this.getRowY(r) - scrollTop;
       const rowHeight = this.getRowHeight(r);
+      if (rowHeight === 0) continue;
       const selected = r >= selection.start.row && r <= selection.end.row;
       if (selected) {
         ctx.fillStyle = theme.headerSelectedBg;
