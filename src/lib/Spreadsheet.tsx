@@ -1562,6 +1562,18 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       }
     }
 
+    function assertCol(col: number) {
+      if (!Number.isInteger(col) || col < 0 || col >= dataModel.cols) {
+        throw new RangeError(`Column ${col} is out of bounds for ${dataModel.cols} columns`);
+      }
+    }
+
+    function assertRow(row: number) {
+      if (!Number.isInteger(row) || row < 0 || row >= dataModel.rows) {
+        throw new RangeError(`Row ${row} is out of bounds for ${dataModel.rows} rows`);
+      }
+    }
+
     function structure(
       type: StructureChangeEvent["type"],
       axis: "row" | "col",
@@ -1704,20 +1716,25 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           requestRedraw();
         },
         getColumnWidth(col) {
+          assertCol(col);
           return gridRenderer.getColWidth(col);
         },
         setColumnWidth(col, width) {
+          assertCol(col);
           gridRenderer.setColWidth(col, width);
           requestRedraw();
         },
         getRowHeight(row) {
+          assertRow(row);
           return gridRenderer.getRowHeight(row);
         },
         setRowHeight(row, height) {
+          assertRow(row);
           gridRenderer.setRowHeight(row, height);
           requestRedraw();
         },
         getColumnOverflow(col) {
+          assertCol(col);
           return gridRenderer.getColumnOverflow(col);
         },
         setFrozen(frozenRows, frozenCols) {
@@ -1728,20 +1745,25 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           return gridRenderer.getFrozen();
         },
         setColumnHidden(col, hidden) {
+          assertCol(col);
           gridRenderer.setColumnHidden(col, hidden);
           requestRedraw();
         },
         isColumnHidden(col) {
+          assertCol(col);
           return gridRenderer.isColumnHidden(col);
         },
         setRowHidden(row, hidden) {
+          assertRow(row);
           gridRenderer.setRowHidden(row, hidden);
           requestRedraw();
         },
         isRowHidden(row) {
+          assertRow(row);
           return gridRenderer.isRowHidden(row);
         },
         setColumnOverflow(col, mode) {
+          assertCol(col);
           gridRenderer.setColumnOverflow(col, mode);
           requestRedraw();
         },
