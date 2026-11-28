@@ -207,6 +207,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const tabHomeColRef = useRef<number | null>(null);
   const scrollRef = useRef({ left: 0, top: 0 });
   const dprRef = useRef(1);
+  const fitTimerRef = useRef<number | null>(null);
+  const requestRedrawRef = useRef<() => void>(() => {});
   const listOptionsCacheRef = useRef<{ rule: ValidationRule; row: number; col: number; options: string[] } | null>(null);
   const dragSelectingRef = useRef(false);
   // What a drag-select extends: a plain cell range, or a header drag that
@@ -329,6 +331,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       activeCell,
       theme: resolveTheme(container),
     });
+    // Measure the remaining wrap rows in the background so the scroll
+    // height settles instead of changing while scrolling.
+    if (gridRenderer.hasPendingRowFit() && fitTimerRef.current == null) {
+      fitTimerRef.current = window.setTimeout(() => {
+        fitTimerRef.current = null;
+        gridRenderer.prefitRows(ctx, 8);
+        requestRedrawRef.current();
+      }, 0);
+    }
     // Overlays only need a React re-render when something that positions
     // them changed, not on every frame.
     const signature = [
@@ -358,6 +369,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       drawNow();
     });
   }, [drawNow]);
+  requestRedrawRef.current = requestRedraw;
+
+  useEffect(
+    () => () => {
+      if (fitTimerRef.current != null) window.clearTimeout(fitTimerRef.current);
+    },
+    [],
+  );
 
   /** Minimal scroll so the cell is fully inside the area not covered by the headers. */
   const scrollToCell = useCallback(
@@ -434,7 +453,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   );
 
   useEffect(() => {
-    const offData = dataModel.onChange(() => requestRedraw());
+    const offData = dataModel.onChange(() => {
+      gridRenderer.invalidateRowFit();
+      requestRedraw();
+    });
     const offSel = selectionManager.onChange((range) => {
       // Follow the active cell — except during a header drag, where the
       // focus is the far corner of a whole-column/row selection.
@@ -448,7 +470,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       offData();
       offSel();
     };
-  }, [dataModel, selectionManager, requestRedraw, scrollToCell]);
+  }, [dataModel, gridRenderer, selectionManager, requestRedraw, scrollToCell]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
