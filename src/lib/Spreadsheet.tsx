@@ -370,6 +370,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
     const [, bumpVersion] = useReducer((n: number) => n + 1, 0);
     const lastOverlaySignatureRef = useRef<string>("");
     const [editing, setEditing] = useState(false);
+    // The imperative handle is memoized without `editing`, so structural
+    // commands read the live value through this ref.
+    const editingRef = useRef(false);
+    editingRef.current = editing;
     const [dropdownHighlight, setDropdownHighlight] = useState(-1);
     const [fillPreview, setFillPreview] = useState<CellRange | null>(null);
     const [hoveredCell, setHoveredCell] = useState<CellAddress | null>(null);
@@ -711,6 +715,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       const prev = appliedGeometryRef.current;
       if (prev.rows === rows && prev.cols === cols && sameColumns(prev.columns, columns)) return;
       appliedGeometryRef.current = { rows, cols, columns };
+      // The host catching up with an insert/delete the grid already applied
+      // (same dimensions, unchanged columns): nothing to rebuild, and a
+      // reconfigure would reset runtime column widths.
+      if (
+        dataModel.rows === rows &&
+        dataModel.cols === cols &&
+        sameColumns(prev.columns, columns)
+      ) {
+        return;
+      }
       if (prev.rows !== rows || prev.cols !== cols) {
         dataModel.resize(rows, cols);
         selectionManager.resize(rows, cols);
@@ -1492,7 +1506,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       if (delta < 0 && count >= size) throw new RangeError(`${type}: cannot delete every ${axis}`);
       if (isComposingRef.current) return;
       // Any open edit refers to the old geometry: drop it uncommitted.
-      if (editing) {
+      if (editingRef.current) {
         editorRef.current?.reset();
         setEditing(false);
       }
