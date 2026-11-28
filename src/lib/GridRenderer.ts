@@ -68,6 +68,8 @@ export class GridRenderer {
   // API) — while true, wrap-mode overflow auto-grows the row to fit.
   #autoRowHeight: boolean[];
   #fitCursor = 0;
+  #fitDirty = false;
+  #everFit = false;
   #fitFont: string | null = null;
   #headers: (string | undefined)[]; // per column; falls back to the A/B/C label when unset
 
@@ -95,6 +97,7 @@ export class GridRenderer {
       this.#rowOffsets.push(this.#rowOffsets[r] + defaultRowHeight);
       this.#autoRowHeight.push(true);
     }
+    this.#fitDirty = this.#overflow.includes("wrap");
   }
 
   /**
@@ -104,7 +107,6 @@ export class GridRenderer {
    * are kept.
    */
   reconfigure(columns?: ColumnDef[]): void {
-    this.#fitCursor = 0;
     const { rows, cols } = this.#dataModel;
     const heights: number[] = [];
     const auto = this.#autoRowHeight;
@@ -123,6 +125,7 @@ export class GridRenderer {
       this.#rowOffsets.push(this.#rowOffsets[r] + (heights[r] ?? this.#defaultRowHeight));
       this.#autoRowHeight.push(auto[r] ?? true);
     }
+    this.invalidateRowFit();
   }
 
   /** Header text for a column (custom header, else A/B/C…), for assistive-tech announcements. */
@@ -151,7 +154,7 @@ export class GridRenderer {
     const delta = clamped - this.getColWidth(col);
     if (delta === 0) return;
     for (let i = col + 1; i < this.#colOffsets.length; i++) this.#colOffsets[i] += delta;
-    this.#fitCursor = 0;
+    this.invalidateRowFit();
   }
 
   /** Explicit resize (drag or API): pins the row's height and stops auto-fit from touching it. */
@@ -175,35 +178,46 @@ export class GridRenderer {
    * further right scrolls into view.
    */
   #autoFitRowHeights(ctx: CanvasRenderingContext2D, visible: VisibleRange): void {
+    // Uses every wrap column (not just visible ones) so this and the
+    // background pass agree on a row's height and scrolling horizontally
+    // never changes it.
+    const wrapCols = this.#wrapColumns();
     for (let r = visible.startRow; r <= visible.endRow; r++) {
       if (!this.#autoRowHeight[r]) continue;
-      let maxLines = 1;
-      for (let c = visible.startCol; c <= visible.endCol; c++) {
-        if (this.#overflow[c] !== "wrap") continue;
-        const value = this.#dataModel.getValue(r, c);
-        if (value === null) continue;
-        const maxWidth = this.getColWidth(c) - CELL_PADDING_X * 2;
-        if (maxWidth <= 0) continue;
-        const lines = wrapLines(ctx, String(value), maxWidth).length;
-        if (lines > maxLines) maxLines = lines;
-      }
-      const desired = Math.max(this.#defaultRowHeight, maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2);
-      this.#applyRowHeight(r, desired);
+      this.#applyRowHeight(r, this.#fitHeight(ctx, r, wrapCols));
     }
+  }
+
+  #wrapColumns(): number[] {
+    const cols: number[] = [];
+    for (let c = 0; c < this.#dataModel.cols; c++) if (this.#overflow[c] === "wrap") cols.push(c);
+    return cols;
+  }
+
+  #fitHeight(ctx: CanvasRenderingContext2D, r: number, wrapCols: number[]): number {
+    let maxLines = 1;
+    for (const c of wrapCols) {
+      const value = this.#dataModel.getValue(r, c);
+      if (value === null) continue;
+      const maxWidth = this.getColWidth(c) - CELL_PADDING_X * 2;
+      if (maxWidth <= 0) continue;
+      const lines = wrapLines(ctx, String(value), maxWidth).length;
+      if (lines > maxLines) maxLines = lines;
+    }
+    return Math.max(this.#defaultRowHeight, maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2, MIN_ROW_HEIGHT);
   }
 
   /** Restarts background row pre-fitting (call after data, column width or overflow changes). */
   invalidateRowFit(): void {
     this.#fitCursor = 0;
+    // With no wrap columns there is nothing to measure — unless an earlier
+    // pass enlarged rows that now need resetting to their default height.
+    this.#fitDirty = this.#everFit || this.#overflow.includes("wrap");
   }
 
   /** True while rows beyond what has been drawn still need their wrap height measured. */
   hasPendingRowFit(): boolean {
-    return this.#fitFont !== null && this.#fitCursor < this.#dataModel.rows && this.#hasWrapColumn();
-  }
-
-  #hasWrapColumn(): boolean {
-    return this.#overflow.includes("wrap");
+    return this.#fitDirty && this.#fitFont !== null && this.#fitCursor < this.#dataModel.rows;
   }
 
   /**
@@ -219,28 +233,15 @@ export class GridRenderer {
     ctx.save();
     ctx.font = this.#fitFont;
     const rows = this.#dataModel.rows;
-    const wrapCols: number[] = [];
-    for (let c = 0; c < this.#dataModel.cols; c++) if (this.#overflow[c] === "wrap") wrapCols.push(c);
+    const wrapCols = this.#wrapColumns();
+    if (wrapCols.length > 0) this.#everFit = true;
     const deadline = performance.now() + budgetMs;
     const start = this.#fitCursor;
     const heights: number[] = [];
     let r = start;
     for (; r < rows; r++) {
-      if (this.#autoRowHeight[r]) {
-        let maxLines = 1;
-        for (const c of wrapCols) {
-          const value = this.#dataModel.getValue(r, c);
-          if (value === null) continue;
-          const maxWidth = this.getColWidth(c) - CELL_PADDING_X * 2;
-          if (maxWidth <= 0) continue;
-          const lines = wrapLines(ctx, String(value), maxWidth).length;
-          if (lines > maxLines) maxLines = lines;
-        }
-        heights.push(Math.max(this.#defaultRowHeight, maxLines * LINE_HEIGHT + WRAP_VERTICAL_PADDING * 2, MIN_ROW_HEIGHT));
-      } else {
-        heights.push(this.getRowHeight(r));
-      }
-      if ((r & 63) === 63 && performance.now() > deadline) {
+      heights.push(this.#autoRowHeight[r] ? this.#fitHeight(ctx, r, wrapCols) : this.getRowHeight(r));
+      if ((r & 15) === 15 && performance.now() > deadline) {
         r++;
         break;
       }
@@ -256,6 +257,10 @@ export class GridRenderer {
     const delta = offset - oldEnd;
     if (delta !== 0) for (let i = end + 1; i < this.#rowOffsets.length; i++) this.#rowOffsets[i] += delta;
     this.#fitCursor = r;
+    if (r >= rows) {
+      this.#fitDirty = false;
+      if (wrapCols.length === 0) this.#everFit = false;
+    }
   }
 
   getColumnOverflow(col: number): TextOverflowMode {
@@ -264,7 +269,7 @@ export class GridRenderer {
 
   setColumnOverflow(col: number, mode: TextOverflowMode): void {
     this.#overflow[col] = mode;
-    this.#fitCursor = 0;
+    this.invalidateRowFit();
   }
 
   totalWidth(): number {
