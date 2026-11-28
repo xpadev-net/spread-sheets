@@ -10,6 +10,17 @@ function key(row: number, col: number): string {
   return `${row},${col}`;
 }
 
+const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+
+function isRealIsoDate(str: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  dt.setUTCFullYear(y);
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 /**
  * Validation rules per cell. Overlap semantics: at most one active rule per
  * cell — the most recent setValidation() call covering a cell wins.
@@ -65,7 +76,12 @@ export class ValidationStore {
           : { ok: false, mode, message: "Value must be true or false" };
       }
       case "number": {
-        const num = typeof value === "number" ? value : Number(value);
+        const num =
+          typeof value === "number"
+            ? value
+            : typeof value === "string" && NUMBER_LITERAL.test(value.trim())
+              ? Number(value)
+              : NaN;
         if (!Number.isFinite(num)) {
           return { ok: false, mode, message: "Value must be a number" };
         }
@@ -85,14 +101,14 @@ export class ValidationStore {
         if (rule.maxLength !== undefined && str.length > rule.maxLength) {
           return { ok: false, mode, message: `Value must be at most ${rule.maxLength} characters` };
         }
-        if (rule.pattern && !rule.pattern.test(str)) {
+        if (rule.pattern && !new RegExp(rule.pattern.source, rule.pattern.flags.replace(/[gy]/g, "")).test(str)) {
           return { ok: false, mode, message: "Value does not match the required pattern" };
         }
         return { ok: true, mode };
       }
       case "date": {
         const str = String(value);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        if (!isRealIsoDate(str)) {
           return { ok: false, mode, message: "Value must be a date in YYYY-MM-DD format" };
         }
         if (rule.min !== undefined && str < rule.min) {

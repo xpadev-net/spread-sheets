@@ -14,7 +14,7 @@ import { DataModel } from "./DataModel.ts";
 import { ValidationStore } from "./ValidationStore.ts";
 import { SelectionManager } from "./SelectionManager.ts";
 import { GridRenderer, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
-import { commitCellValue } from "./commitCellValue.ts";
+import { commitCellValue, revalidateRange } from "./commitCellValue.ts";
 import { coerceValue } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
@@ -109,6 +109,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       for (const v of validations) store.setValidation(v.range, v.rule);
     }
     validationStoreRef.current = store;
+    revalidateRange(dataModel, store, {
+      start: { row: 0, col: 0 },
+      end: { row: rows - 1, col: cols - 1 },
+    });
   }
   const validationStore = validationStoreRef.current;
 
@@ -701,7 +705,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         commitCells(pairs);
       },
       setValidation(range, rule) {
-        validationStore.setValidation(normalizeRange(range), rule);
+        const normalized = normalizeRange(range);
+        validationStore.setValidation(normalized, rule);
+        revalidateRange(dataModel, validationStore, normalized);
         requestRedraw();
       },
       getValidation(row, col) {

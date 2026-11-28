@@ -21,7 +21,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "pack": "tsdown",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node --test tests/validation.test.ts"
   },
   "peerDependencies": {
     "react": "^19.0.0",
