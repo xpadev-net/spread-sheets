@@ -203,12 +203,12 @@ function App() {
           ],
           [
             <C key="a">onColumnResize?</C>,
-            <C key="b">(e: {"{ col: number; width: number }"}) =&gt; void</C>,
+            <C key="b">{"(e: { col: number; width: number }) => void"}</C>,
             "Fires once when a drag-resize of a column ends, if the width changed.",
           ],
           [
             <C key="a">onRowResize?</C>,
-            <C key="b">(e: {"{ row: number; height: number }"}) =&gt; void</C>,
+            <C key="b">{"(e: { row: number; height: number }) => void"}</C>,
             "Fires once when a drag-resize of a row ends, if the height changed.",
           ],
         ]}
