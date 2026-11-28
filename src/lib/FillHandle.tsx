@@ -106,6 +106,7 @@ export function FillHandle(props: FillHandleProps) {
   return (
     <div
       className="ss-fill-handle"
+      aria-hidden="true"
       style={{
         position: "absolute",
         left: corner.x - HIT_SIZE / 2,
@@ -129,8 +130,8 @@ export function FillHandle(props: FillHandleProps) {
         style={{
           width: HANDLE_SIZE,
           height: HANDLE_SIZE,
-          background: "#1a73e8",
-          border: "1px solid #fff",
+          background: "var(--ss-accent, #1a73e8)",
+          border: "1px solid var(--ss-bg, #fff)",
           borderRadius: 1,
           boxSizing: "content-box",
           pointerEvents: "none",
