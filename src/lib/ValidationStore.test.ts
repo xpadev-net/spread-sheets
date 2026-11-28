@@ -56,3 +56,17 @@ test("multi list honours a custom separator", () => {
   expect(s.evaluate(A, "Tokyo, Japan; Osaka").ok).toBe(true);
   expect(s.evaluate(A, "Tokyo, Japan, Osaka").ok).toBe(false);
 });
+
+test("empty string counts as blank for every rule except custom", () => {
+  for (const rule of [
+    { type: "number" },
+    { type: "checkbox" },
+    { type: "date" },
+    { type: "list", values: ["a"], strict: true },
+  ]) {
+    expect(store(rule).evaluate(A, "").ok).toBe(true);
+  }
+  expect(
+    store({ type: "custom", validate: (v: unknown) => v !== "" || "no" }).evaluate(A, "").ok,
+  ).toBe(false);
+});
