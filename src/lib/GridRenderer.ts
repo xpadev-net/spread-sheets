@@ -173,6 +173,22 @@ export class GridRenderer {
     this.invalidateRowFit();
   }
 
+  /**
+   * Applies only the presentation options (`align`, `format`) of `columns`
+   * without touching widths, so runtime column resizes survive and an
+   * inline `format` function doesn't force a full geometry reset.
+   */
+  setColumnPresentation(columns?: ColumnDef[]): void {
+    const { cols } = this.#dataModel;
+    this.#align = [];
+    this.#format = [];
+    for (let c = 0; c < cols; c++) {
+      this.#align.push(columns?.[c]?.align);
+      this.#format.push(columns?.[c]?.format);
+    }
+    this.invalidateRowFit();
+  }
+
   /** Header text for a column (custom header, else A/B/C…), for assistive-tech announcements. */
   getColumnHeader(col: number): string {
     return this.#headers[col] ?? columnLabel(col);
