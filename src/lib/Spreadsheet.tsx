@@ -14,7 +14,7 @@ import { DataModel } from "./DataModel.ts";
 import { ValidationStore } from "./ValidationStore.ts";
 import { SelectionManager } from "./SelectionManager.ts";
 import { GridRenderer, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
-import { commitCellValue } from "./commitCellValue.ts";
+import { commitCellValue, writeCellValueUnchecked } from "./commitCellValue.ts";
 import { coerceValue } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
@@ -179,21 +179,29 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
    */
   function commitCells(
     pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[],
-  ): HistoryBatch {
+  ): { batch: HistoryBatch; rejected: CellAddress[] } {
     const batch: HistoryBatch = [];
+    const rejected: CellAddress[] = [];
     for (const { address, value, source } of pairs) {
       const oldValue = dataModel.getValue(address.row, address.col);
+      // Unchanged writes are not edits: no history entry, no onChange.
+      if (oldValue === value) continue;
       const ok = commitCellValue(address, value, source, commitCtx);
       if (ok) batch.push({ address, oldValue, newValue: value, source });
+      else rejected.push(address);
     }
     if (batch.length > 0) history.push(batch);
-    return batch;
+    return { batch, rejected };
   }
 
   function applyHistoryBatch(batch: HistoryBatch, direction: "undo" | "redo") {
-    for (const entry of batch) {
+    // Undo walks the batch backwards so a cell touched twice ends at its
+    // original value; undo/redo bypass 'reject' rules so history always moves
+    // in lockstep with the data.
+    const entries = direction === "undo" ? [...batch].reverse() : batch;
+    for (const entry of entries) {
       const value = direction === "undo" ? entry.oldValue : entry.newValue;
-      commitCellValue(entry.address, value, entry.source, commitCtx);
+      writeCellValueUnchecked(entry.address, value, direction, commitCtx);
     }
     const rows = batch.map((e) => e.address.row);
     const cols = batch.map((e) => e.address.col);
@@ -655,7 +663,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         return dataModel.getValue(row, col);
       },
       setValue(row, col, value) {
-        return commitCells([{ address: { row, col }, value, source: "api" }]).length > 0;
+        return commitCells([{ address: { row, col }, value, source: "api" }]).rejected.length === 0;
       },
       getRangeValues(range) {
         return dataModel.getRangeValues(normalizeRange(range));
@@ -669,13 +677,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             pairs.push({ address: { row: norm.start.row + r, col: norm.start.col + c }, value: rowValues[c], source: "api" });
           }
         }
-        const batch = commitCells(pairs);
-        const appliedKeys = new Set(batch.map((e) => `${e.address.row},${e.address.col}`));
-        const applied: CellAddress[] = [];
-        const rejected: CellAddress[] = [];
-        for (const { address } of pairs) {
-          (appliedKeys.has(`${address.row},${address.col}`) ? applied : rejected).push(address);
-        }
+        const { rejected } = commitCells(pairs);
+        const rejectedKeys = new Set(rejected.map((a) => `${a.row},${a.col}`));
+        const applied = pairs
+          .map((p) => p.address)
+          .filter((a) => !rejectedKeys.has(`${a.row},${a.col}`));
         return { applied, rejected };
       },
       getData() {
@@ -692,13 +698,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             );
           }
         }
-        const pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
-        for (let r = 0; r < data.length; r++) {
-          for (let c = 0; c < data[r].length; c++) {
-            pairs.push({ address: { row: r, col: c }, value: data[r][c], source: "api" });
+        // A programmatic full replacement, not a user edit: skip onChange and
+        // reject rules, drop undo history, and re-evaluate every warning.
+        dataModel.loadSnapshot(data);
+        history.clear();
+        for (let r = 0; r < dataModel.rows; r++) {
+          for (let c = 0; c < dataModel.cols; c++) {
+            const result = validationStore.evaluate({ row: r, col: c }, data[r][c]);
+            if (!result.ok) dataModel.setWarning(r, c, true, result.message);
           }
         }
-        commitCells(pairs);
       },
       setValidation(range, rule) {
         validationStore.setValidation(normalizeRange(range), rule);

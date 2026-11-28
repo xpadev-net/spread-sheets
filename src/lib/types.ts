@@ -83,7 +83,7 @@ export type ValidationResult = {
   mode: ValidationMode;
 };
 
-export type CellChangeSource = "edit" | "dropdown" | "fill" | "api" | "paste";
+export type CellChangeSource = "edit" | "dropdown" | "fill" | "api" | "paste" | "undo" | "redo";
 
 export type CellChangeEvent = {
   address: CellAddress;
