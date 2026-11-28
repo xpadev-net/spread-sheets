@@ -87,24 +87,30 @@ export type SpreadsheetProps = {
   /** Number of leading columns kept in place while scrolling. Defaults to 0. */
   freezeCols?: number;
   /** Fires once when a drag-resize of a column ends, if the width changed. */
-  onColumnResize?: (e: { col: number; width: number }) => void;
+  onColumnResize?: (e: ColumnResizeEvent) => void;
   /** Fires once when a drag-resize of a row ends, if the height changed. */
-  onRowResize?: (e: { row: number; height: number }) => void;
+  onRowResize?: (e: RowResizeEvent) => void;
   /**
    * Fires on right-click (mouse) or a touch long-press released without
    * dragging, so the host can show its own menu. The clicked cell is selected
    * first unless it is already inside the selection. When provided, the
    * browser's native context menu is suppressed over the grid.
    */
-  onContextMenu?: (e: {
-    /** The cell under the pointer, or null over a header / outside the cells. */
-    address: CellAddress | null;
-    clientX: number;
-    clientY: number;
-    pointerType: string;
-  }) => void;
+  onContextMenu?: (e: ContextMenuEvent) => void;
   /** Accessible name of the grid (read by screen readers). Defaults to "スプレッドシート". */
   ariaLabel?: string;
+};
+
+export type ColumnResizeEvent = { col: number; width: number };
+
+export type RowResizeEvent = { row: number; height: number };
+
+export type ContextMenuEvent = {
+  /** The cell under the pointer, or null over a header / outside the cells. */
+  address: CellAddress | null;
+  clientX: number;
+  clientY: number;
+  pointerType: string;
 };
 
 export type StructureChangeEvent = {
@@ -166,7 +172,7 @@ export type SpreadsheetHandle = {
   setColumnOverflow: (col: number, mode: TextOverflowMode) => void;
 };
 
-/** Auto-scroll speed (px/frame) grows with how far the pointer is past the edge, up to this cap. */
+/** How long a touch must be held still before it counts as a long-press (context menu). */
 const LONG_PRESS_MS = 450;
 
 /** The slice of a pointer event the press handler needs (also built for long presses). */
@@ -180,6 +186,7 @@ type PointerLike = {
   preventDefault(): void;
 };
 
+/** Auto-scroll speed (px/frame) grows with how far the pointer is past the edge, up to this cap. */
 const AUTO_SCROLL_MAX_SPEED = 30;
 /** Pixels past the viewport edge at which auto-scroll reaches full speed. */
 const AUTO_SCROLL_RAMP = 100;
