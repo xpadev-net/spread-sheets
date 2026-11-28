@@ -347,8 +347,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     appliedValidationsRef.current = validations;
     validationStore.clear();
     for (const v of validations ?? []) validationStore.setValidation(v.range, v.rule);
+    revalidateRange(dataModel, validationStore, {
+      start: { row: 0, col: 0 },
+      end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+    });
     drawNow();
-  }, [validations, validationStore, drawNow]);
+  }, [validations, dataModel, validationStore, drawNow]);
 
   const toCanvasLocal = useCallback((clientX: number, clientY: number): { x: number; y: number } | null => {
     const canvas = canvasRef.current;
