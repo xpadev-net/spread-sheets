@@ -219,6 +219,28 @@ export class ValidationStore {
     return this.#unique.size > 0;
   }
 
+  /**
+   * Follows a change of the sheet's size along `axis` that happened at its
+   * end: rules reaching the old last row/column stretch to the new one when
+   * the sheet grew, and rules are clamped or dropped when it shrank.
+   */
+  resizeAxis(axis: "row" | "col", oldSize: number, newSize: number): void {
+    if (oldSize === newSize) return;
+    const entries = [...this.#all];
+    this.clear();
+    for (const e of entries) {
+      const lo = axis === "row" ? e.r0 : e.c0;
+      let hi = axis === "row" ? e.r1 : e.c1;
+      if (newSize > oldSize) {
+        if (hi === oldSize - 1) hi = newSize - 1;
+      } else {
+        if (lo >= newSize) continue;
+        hi = Math.min(hi, newSize - 1);
+      }
+      this.#add(axis === "row" ? { ...e, r0: lo, r1: hi } : { ...e, c0: lo, c1: hi });
+    }
+  }
+
   clear(): void {
     this.#unique.clear();
     this.#all.clear();

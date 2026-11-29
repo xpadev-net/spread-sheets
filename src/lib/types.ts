@@ -169,6 +169,12 @@ export type TextOverflowMode = "ellipsis" | "wrap";
 export type ColumnDef = {
   width?: number;
   header?: string;
+  /**
+   * Field name of this column in `getRecords()` output (falls back to
+   * `header`, then the column index). Also accepted as a column name when
+   * matching a pasted header row.
+   */
+  key?: string;
   /** Overflow behavior for text wider than the column. Defaults to 'ellipsis'. */
   overflow?: TextOverflowMode;
   /** Start the column hidden (zero width). Toggle at runtime with `setColumnHidden`. */
