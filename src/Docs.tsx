@@ -320,6 +320,19 @@ function App() {
             "Sets (or clears, with null) the validation rule for every cell in range. Overlapping cells: the most recent call wins.",
           ],
           [<C key="a">getValidation(row, col)</C>, "Reads the active rule for a cell."],
+          [
+            <C key="a">getInvalidCells()</C>,
+            "Cells currently flagged invalid ({ address, message }, row-major), warn and reject mode alike.",
+          ],
+          [<C key="a">hasErrors()</C>, "Whether any cell is flagged invalid."],
+          [
+            <C key="a">validate()</C>,
+            "Re-evaluates every cell that has a rule (including custom rules that read other cells and blank required cells), refreshes the markers and returns the invalid cells. Call before submitting.",
+          ],
+          [
+            <C key="a">goToNextError(direction = 1)</C>,
+            "Selects and scrolls to the next (-1: previous) invalid cell after the active cell, wrapping around. Returns null when nothing is invalid.",
+          ],
           [<C key="a">getSelection(): CellRange</C>, "Reads the current selection."],
           [<C key="a">setSelection(range)</C>, "Sets the current selection."],
           [
@@ -452,9 +465,21 @@ type DateValidationRule = {
 
 type CustomValidationRule = {
   type: "custom";
-  validate: (value: CellValue, address: CellAddress) => true | string; // return an error message to fail
+  validate: (value: CellValue, address: CellAddress, ctx: ValidationContext) => true | string; // return an error message to fail; ctx.getValue(row, col) reads other cells
   mode?: "reject" | "warn";
 };
+// Not re-run when other cells change — call validate() on the handle for that.
+
+type UniqueValidationRule = {
+  type: "unique";
+  columns?: number[]; // composite key (0-based columns); default: the cell's own column
+  ignoreCase?: boolean; // surrounding whitespace is always ignored
+  message?: string; // default "Duplicate value"
+  mode?: "reject" | "warn";
+};
+// Flags every cell whose key also appears in another row covered by the same
+// rule. Both halves of a duplicate pair are flagged; fixing either clears both.
+// Every rule also accepts required?: boolean (blank cells become invalid).
 
 type CheckboxValidationRule = {
   type: "checkbox";
@@ -523,6 +548,7 @@ type CheckboxValidationRule = {
             "Commits and moves to the next row/column (Shift reverses direction).",
           ],
           ["Escape (editing)", "Discards the edit."],
+          ["F8 / Shift + F8 (not editing)", "Jumps to the next / previous invalid cell."],
           ["Delete / Backspace (not editing)", "Clears every cell in the current selection."],
           [
             "Home / End",

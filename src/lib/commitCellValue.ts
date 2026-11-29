@@ -1,6 +1,10 @@
 import type { DataModel } from "./DataModel.ts";
-import type { ValidationStore } from "./ValidationStore.ts";
+import type { EvalContext, UniqueCache, ValidationStore } from "./ValidationStore.ts";
 import type { CellAddress, CellChangeSource, CellRange, CellValue } from "./types.ts";
+
+function evalContext(dataModel: DataModel, uniqueCache?: UniqueCache): EvalContext {
+  return { getValue: (r, c) => dataModel.getValue(r, c), uniqueCache };
+}
 
 export type CommitContext = {
   dataModel: DataModel;
@@ -33,7 +37,7 @@ export function commitCellValue(
 ): boolean {
   const { dataModel, validationStore } = ctx;
   const oldValue = dataModel.getValue(address.row, address.col);
-  const result = validationStore.evaluate(address, value);
+  const result = validationStore.evaluate(address, value, evalContext(dataModel));
 
   if (!result.ok) {
     const rule = validationStore.getValidation(address.row, address.col);
@@ -70,10 +74,12 @@ export function revalidateRange(
   dataModel: DataModel,
   validationStore: ValidationStore,
   range: CellRange,
+  uniqueCache: UniqueCache = new Map(),
 ): void {
+  const ctx = evalContext(dataModel, uniqueCache);
   for (let r = range.start.row; r <= range.end.row; r++) {
     for (let c = range.start.col; c <= range.end.col; c++) {
-      const result = validationStore.evaluate({ row: r, col: c }, dataModel.getValue(r, c));
+      const result = validationStore.evaluate({ row: r, col: c }, dataModel.getValue(r, c), ctx);
       if (result.ok) {
         if (dataModel.hasWarning(r, c)) dataModel.setWarning(r, c, false);
       } else {
@@ -96,8 +102,62 @@ export function writeCellValueUnchecked(
 ): void {
   const { dataModel, validationStore } = ctx;
   const oldValue = dataModel.getValue(address.row, address.col);
-  const result = validationStore.evaluate(address, value);
+  const result = validationStore.evaluate(address, value, evalContext(dataModel));
   dataModel.setValue(address.row, address.col, value);
   dataModel.setWarning(address.row, address.col, !result.ok, result.message);
   if (oldValue !== value) ctx.onChange?.({ address, oldValue, newValue: value, source });
+}
+
+/**
+ * Re-evaluates every cell that carries a rule (and so clears stale markers
+ * left by removed rules via setValidation, which revalidates its own range).
+ */
+export function revalidateAll(dataModel: DataModel, validationStore: ValidationStore): void {
+  const cache: UniqueCache = new Map();
+  for (const range of validationStore.getRuleRanges()) {
+    revalidateRange(dataModel, validationStore, clampRange(dataModel, range), cache);
+  }
+}
+
+/**
+ * After values at `addresses` changed, re-evaluates the cells their `unique`
+ * rules compare against, so both halves of a duplicate pair update together.
+ */
+export function revalidateUniquePeers(
+  dataModel: DataModel,
+  validationStore: ValidationStore,
+  addresses: CellAddress[],
+): void {
+  if (!validationStore.hasUnique()) return;
+  const seen = new Set<string>();
+  const cache: UniqueCache = new Map();
+  for (const address of addresses) {
+    for (const range of validationStore.getUniqueRangesAffectedBy(address)) {
+      const k = `${range.start.row},${range.start.col},${range.end.row},${range.end.col}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      revalidateRange(dataModel, validationStore, clampRange(dataModel, range), cache);
+    }
+  }
+}
+
+/** Re-evaluates the cells covered by `unique` rules (e.g. after rows were deleted). */
+export function revalidateUniqueRules(
+  dataModel: DataModel,
+  validationStore: ValidationStore,
+): void {
+  const cache: UniqueCache = new Map();
+  for (const range of validationStore.getUniqueRanges()) {
+    revalidateRange(dataModel, validationStore, clampRange(dataModel, range), cache);
+  }
+}
+
+function clampRange(dataModel: DataModel, range: CellRange): CellRange {
+  return {
+    start: range.start,
+    end: {
+      row: Math.min(range.end.row, dataModel.rows - 1),
+      col: Math.min(range.end.col, dataModel.cols - 1),
+    },
+  };
 }

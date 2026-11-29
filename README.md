@@ -122,6 +122,10 @@ Methods taking a row or column index (`getColumnWidth`, `setRowHidden`, …) thr
 | `getData(): CellValue[][]`                                                                                                                    | Snapshot of the entire sheet, always `rows` × `cols`.                                                                                                                                                                                                                                                                                                                                                                     |
 | `setData(data)`                                                                                                                               | Replaces the entire sheet. `data` must be exactly `rows` × `cols` (throws `RangeError` otherwise). A programmatic reset, not a user edit: does not fire `onChange`, ignores `reject` rules, clears undo/redo history, and re-evaluates warnings.                                                                                                                                                                          |
 | `setValidation(range, rule \| null)`                                                                                                          | Sets (or, with `null`, clears) the validation rule for every cell in `range`. Overlapping cells: the most recent call covering a cell wins.                                                                                                                                                                                                                                                                               |
+| `getInvalidCells(): InvalidCell[]`                                                                                                            | Cells currently flagged invalid (`{ address, message }`, row-major) — warn and reject mode alike.                                                                                                                                                                                                                                                                                                                         |
+| `hasErrors(): boolean`                                                                                                                        | Whether any cell is flagged invalid.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `validate(): InvalidCell[]`                                                                                                                   | Re-evaluates every cell that has a rule (custom rules that read other cells, blank `required` cells…), refreshes the markers and returns the invalid cells. Call before submitting.                                                                                                                                                                                                                                       |
+| `goToNextError(direction?: 1 \| -1): CellAddress \| null`                                                                                     | Selects and scrolls to the next (or previous) invalid cell after the active cell, wrapping around. Returns `null` when nothing is invalid.                                                                                                                                                                                                                                                                                |
 | `getValidation(row, col): ValidationRule \| null`                                                                                             | Reads the active rule for a cell.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `getSelection(): CellRange`                                                                                                                   | Reads the current selection.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `setSelection(range)`                                                                                                                         | Sets the current selection.                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -189,7 +193,9 @@ type TextOverflowMode = "ellipsis" | "wrap";
 ### `ValidationRule`
 
 A discriminated union on `type`. Every variant accepts an optional
-`mode?: "reject" | "warn"` (default `"warn"`):
+`mode?: "reject" | "warn"` (default `"warn"`) and `required?: boolean`
+(blank or whitespace-only cells are then invalid instead of always passing —
+blank cells are checked when the rule is set, on `setData`, and by `validate()`):
 
 - **`"reject"`**: an invalid value is not written; the cell keeps its
   previous value.
@@ -236,9 +242,22 @@ type DateValidationRule = {
 
 type CustomValidationRule = {
   type: "custom";
-  validate: (value: CellValue, address: CellAddress) => true | string; // return an error message string to fail
+  validate: (value: CellValue, address: CellAddress, ctx: ValidationContext) => true | string; // return an error message string to fail; ctx.getValue(row, col) reads other cells
   mode?: "reject" | "warn";
 };
+// Not re-run when other cells change — call validate() on the handle for that.
+
+type UniqueValidationRule = {
+  type: "unique";
+  columns?: number[]; // composite key (0-based columns); default: the cell's own column
+  ignoreCase?: boolean; // surrounding whitespace is always ignored
+  message?: string; // default "Duplicate value"
+  mode?: "reject" | "warn";
+};
+// Flags every cell whose key also appears in another row covered by the same
+// rule (one setValidation call / one `validations` entry). Both halves of a
+// duplicate pair are flagged, and fixing either clears both. Blank keys never
+// clash. Apply it to every key column for composite keys.
 
 type CheckboxValidationRule = {
   type: "checkbox";
@@ -338,6 +357,7 @@ type ValidationErrorEvent = {
 | Cmd/Ctrl + Arrow                                             | Jumps to the edge of the current data block, like Excel/Sheets. `Shift` extends the selection.                                                                                                                                                                                                                                                                    |
 | `PageUp` / `PageDown`                                        | Moves the selection one viewport up / down.                                                                                                                                                                                                                                                                                                                       |
 | Cmd/Ctrl + `A` / `X`                                         | Selects all / cuts the selection.                                                                                                                                                                                                                                                                                                                                 |
+| `F8` / `Shift` + `F8` (not editing)                          | Jumps to the next / previous invalid cell, wrapping around. |
 | Cmd/Ctrl + `Z`, Cmd/Ctrl + `Shift` + `Z` or `Y`              | Undo / redo.                                                                                                                                                                                                                                                                                                                                                      |
 | Click, or Space / Enter / `F2` on a `checkbox` cell          | Toggles the checkbox instead of opening the editor.                                                                                                                                                                                                                                                                                                               |
 | Cmd/Ctrl + `C`                                               | Copies the selection (also mirrors to the OS clipboard as TSV, best-effort).                                                                                                                                                                                                                                                                                      |

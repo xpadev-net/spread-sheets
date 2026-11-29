@@ -13,7 +13,25 @@ export type CellRange = {
 
 export type ValidationMode = "reject" | "warn";
 
-export type ListValidationRule = {
+/** Read access to the sheet handed to `custom` validators, so a rule can look at other cells. */
+export type ValidationContext = {
+  getValue: (row: number, col: number) => CellValue;
+};
+
+/** A cell whose current value fails its validation rule. */
+export type InvalidCell = {
+  address: CellAddress;
+  message: string;
+};
+
+/** Options shared by every validation rule. */
+export type ValidationRuleBase = {
+  mode?: ValidationMode;
+  /** When true, a blank cell (null, "" or whitespace-only text) is invalid instead of always passing. */
+  required?: boolean;
+};
+
+export type ListValidationRule = ValidationRuleBase & {
   type: "list";
   values: string[] | ((ctx: CellAddress) => string[]);
   /** When true, only values from the list may be entered (no free text). */
@@ -38,12 +56,12 @@ export type ListValidationRule = {
  * clicking it (or Space/Enter while it's the active cell) instead of
  * opening the text editor.
  */
-export type CheckboxValidationRule = {
+export type CheckboxValidationRule = ValidationRuleBase & {
   type: "checkbox";
   mode?: ValidationMode;
 };
 
-export type NumberValidationRule = {
+export type NumberValidationRule = ValidationRuleBase & {
   type: "number";
   min?: number;
   max?: number;
@@ -51,7 +69,7 @@ export type NumberValidationRule = {
   mode?: ValidationMode;
 };
 
-export type TextValidationRule = {
+export type TextValidationRule = ValidationRuleBase & {
   type: "text";
   /** Maximum length, measured in `lengthUnit`. */
   maxLength?: number;
@@ -76,17 +94,42 @@ export type TextValidationRule = {
  * Dates are plain 'YYYY-MM-DD' strings — calendar-date validation only.
  * No Date object, no timezone conversion, no ISO datetime.
  */
-export type DateValidationRule = {
+export type DateValidationRule = ValidationRuleBase & {
   type: "date";
   min?: string;
   max?: string;
   mode?: ValidationMode;
 };
 
-export type CustomValidationRule = {
+export type CustomValidationRule = ValidationRuleBase & {
   type: "custom";
-  validate: (value: CellValue, address: CellAddress) => true | string;
-  mode?: ValidationMode;
+  /**
+   * Return `true` when valid, otherwise the error message. `ctx` lets the
+   * rule read other cells; it is not re-run when those cells change (call
+   * the handle's `revalidate()` for that) — use `unique` for duplicate checks.
+   */
+  validate: (value: CellValue, address: CellAddress, ctx: ValidationContext) => true | string;
+};
+
+/**
+ * Flags a value that also appears in another cell covered by the same rule
+ * object (one setValidation call, or one entry of `validations`): a whole
+ * column of ids, or — with `columns` — a composite key such as
+ * (last name, birth date). Blank values never conflict. Both duplicates are
+ * flagged, and the other one is re-evaluated when either is edited.
+ */
+export type UniqueValidationRule = ValidationRuleBase & {
+  type: "unique";
+  /**
+   * Columns forming the key, as 0-based indexes. Rows match only when every
+   * one of them is equal. Defaults to the cell's own column. A key with any
+   * blank part never conflicts. Indexes follow column insert/delete.
+   */
+  columns?: number[];
+  /** Compare case-insensitively. Surrounding whitespace is always ignored. */
+  ignoreCase?: boolean;
+  /** Error text; defaults to "Duplicate value". */
+  message?: string;
 };
 
 export type ValidationRule =
@@ -95,6 +138,7 @@ export type ValidationRule =
   | TextValidationRule
   | DateValidationRule
   | CustomValidationRule
+  | UniqueValidationRule
   | CheckboxValidationRule;
 
 export type ValidationResult = {

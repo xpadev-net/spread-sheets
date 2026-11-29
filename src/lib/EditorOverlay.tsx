@@ -128,6 +128,8 @@ export type EditorOverlayProps = {
   onDeleteSelection: () => void;
   /** Ctrl/Cmd+Z while not editing — undo the last committed change (edit, fill, paste, delete, ...). */
   onUndo: () => void;
+  /** F8 / Shift+F8: jump to the next / previous invalid cell. */
+  onNextError: (direction: 1 | -1) => void;
   /** Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y while not editing — redo the last undone change. */
   onRedo: () => void;
   /**
@@ -289,6 +291,10 @@ export const EditorOverlay = forwardRef<EditorOverlayHandle, EditorOverlayProps>
           case "Escape":
             e.preventDefault();
             props.onCollapseSelection();
+            return;
+          case "F8":
+            e.preventDefault();
+            props.onNextError(e.shiftKey ? -1 : 1);
             return;
           case "Enter":
           case "F2":

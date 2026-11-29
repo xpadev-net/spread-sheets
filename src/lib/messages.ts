@@ -17,6 +17,8 @@ export type ValidationMessages = {
   dateMin: (min: string) => string;
   dateMax: (max: string) => string;
   invalid: () => string;
+  required: () => string;
+  duplicate: () => string;
 };
 
 export type LengthUnit = "utf16" | "codepoint" | "grapheme" | "utf8";
@@ -40,6 +42,8 @@ export const validationMessagesEn: ValidationMessages = {
   dateMin: (min) => `Date must be on or after ${min}`,
   dateMax: (max) => `Date must be on or before ${max}`,
   invalid: () => "Invalid value",
+  required: () => "Value is required",
+  duplicate: () => "Duplicate value",
 };
 
 export const validationMessagesJa: ValidationMessages = {
@@ -61,6 +65,8 @@ export const validationMessagesJa: ValidationMessages = {
   dateMin: (min) => `${min} 以降の日付を入力してください`,
   dateMax: (max) => `${max} 以前の日付を入力してください`,
   invalid: () => "無効な値です",
+  required: () => "入力必須です",
+  duplicate: () => "値が重複しています",
 };
 
 const GRAPHEME_SEGMENTER =

@@ -76,6 +76,16 @@ export class DataModel {
     this.#notify({ row, col });
   }
 
+  /** Every cell carrying a warning marker with its message, in row-major order. */
+  getWarnings(): { address: CellAddress; message: string }[] {
+    const out: { address: CellAddress; message: string }[] = [];
+    for (const [k, message] of this.#warningMessages) {
+      const [row, col] = k.split(",").map(Number);
+      out.push({ address: { row, col }, message });
+    }
+    return out.sort((a, b) => a.address.row - b.address.row || a.address.col - b.address.col);
+  }
+
   /**
    * Changes the sheet dimensions in place. Cells (and warnings) that fall
    * outside the new bounds are dropped; the rest are kept. Notifies once.

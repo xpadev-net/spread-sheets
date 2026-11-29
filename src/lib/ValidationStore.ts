@@ -2,6 +2,7 @@ import type {
   CellAddress,
   CellRange,
   CellValue,
+  UniqueValidationRule,
   ValidationRule,
   ValidationResult,
 } from "./types.ts";
@@ -18,6 +19,24 @@ interface Entry {
   r1: number;
   c1: number;
   rule: ValidationRule;
+}
+
+/** What `evaluate` may read beyond the cell itself (needed by `unique` and `custom` rules). */
+export type EvalContext = {
+  getValue: (row: number, col: number) => CellValue;
+  /**
+   * Reusable across a batch of evaluations over unchanged data (revalidation):
+   * `unique` builds one key->count index per rule and column instead of
+   * rescanning the sheet for every cell.
+   */
+  uniqueCache?: UniqueCache;
+};
+
+/** rule -> own column -> key -> number of rows holding it. */
+export type UniqueCache = Map<UniqueValidationRule, Map<number, Map<string, number>>>;
+
+function isBlank(value: CellValue): boolean {
+  return value === null || (typeof value === "string" && value.trim() === "");
 }
 
 const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -57,9 +76,11 @@ export class ValidationStore {
   setMessages(messages?: Partial<ValidationMessages>): void {
     this.#msg = { ...validationMessagesEn, ...messages };
   }
+  #unique = new Set<Entry>();
 
   #add(e: Entry): void {
     this.#all.add(e);
+    if (e.rule.type === "unique") this.#unique.add(e);
     if (e.r1 - e.r0 >= TALL_ROWS) {
       this.#tall.add(e);
       return;
@@ -73,6 +94,7 @@ export class ValidationStore {
 
   #remove(e: Entry): void {
     this.#all.delete(e);
+    this.#unique.delete(e);
     if (e.r1 - e.r0 >= TALL_ROWS) {
       this.#tall.delete(e);
       return;
@@ -129,7 +151,26 @@ export class ValidationStore {
     const entries = [...this.#all];
     this.clear();
     const count = Math.abs(delta);
-    for (const e of entries) {
+    // Entries split by setValidation share one rule object (unique's scope), so
+    // remap each rule once to keep them sharing.
+    const remapped = new Map<ValidationRule, ValidationRule>();
+    const remapRule = (rule: ValidationRule): ValidationRule => {
+      if (axis !== "col" || rule.type !== "unique" || !rule.columns) return rule;
+      let out = remapped.get(rule);
+      if (!out) {
+        const columns: number[] = [];
+        for (const c of rule.columns) {
+          if (delta > 0) columns.push(c >= at ? c + count : c);
+          else if (c < at) columns.push(c);
+          else if (c >= at + count) columns.push(c - count);
+        }
+        out = { ...rule, columns };
+        remapped.set(rule, out);
+      }
+      return out;
+    };
+    for (const e0 of entries) {
+      const e = { ...e0, rule: remapRule(e0.rule) };
       let lo = axis === "row" ? e.r0 : e.c0;
       let hi = axis === "row" ? e.r1 : e.c1;
       if (delta > 0) {
@@ -147,7 +188,39 @@ export class ValidationStore {
     }
   }
 
+  /** Rectangles carrying a rule, for revalidating only cells that have one. */
+  getRuleRanges(): CellRange[] {
+    return [...this.#all].map(toRange);
+  }
+
+  /**
+   * Rectangles whose `unique` rule can be affected by a change to `address`:
+   * the cell sits in one of the rule's rows and in a key column (or inside the
+   * rectangle itself) — other rows sharing the rule may now clash or stop clashing.
+   */
+  getUniqueRangesAffectedBy(address: CellAddress): CellRange[] {
+    const out: CellRange[] = [];
+    for (const e of this.#unique) {
+      if (address.row < e.r0 || address.row > e.r1) continue;
+      const rule = e.rule as UniqueValidationRule;
+      const inKey = rule.columns
+        ? rule.columns.includes(address.col)
+        : address.col >= e.c0 && address.col <= e.c1;
+      if (inKey) out.push(toRange(e));
+    }
+    return out;
+  }
+
+  getUniqueRanges(): CellRange[] {
+    return [...this.#unique].map(toRange);
+  }
+
+  hasUnique(): boolean {
+    return this.#unique.size > 0;
+  }
+
   clear(): void {
+    this.#unique.clear();
     this.#all.clear();
     this.#byRow.clear();
     this.#tall.clear();
@@ -169,13 +242,79 @@ export class ValidationStore {
     return typeof rule.values === "function" ? rule.values(address) : rule.values;
   }
 
-  evaluate(address: CellAddress, value: CellValue): ValidationResult {
+  /**
+   * Rows (other than `row`) whose key matches `key` among cells sharing `rule`
+   * with column `col`. Uses `cache` (own value included in the counts) when given.
+   */
+  #uniqueConflict(
+    rule: UniqueValidationRule,
+    row: number,
+    col: number,
+    value: CellValue,
+    ctx: EvalContext,
+  ): boolean {
+    const cols = rule.columns ?? [col];
+    const norm = (v: CellValue): string => {
+      const t = String(v).trim();
+      return rule.ignoreCase ? t.toLowerCase() : t;
+    };
+    const keyOf = (r: number, own: CellValue | undefined): string | null => {
+      const parts: string[] = [];
+      for (const c of cols) {
+        const v = c === col && own !== undefined ? own : ctx.getValue(r, c);
+        if (isBlank(v)) return null;
+        parts.push(norm(v));
+      }
+      return JSON.stringify(parts);
+    };
+    const peerRows = (visit: (r: number) => void): void => {
+      for (const e of this.#unique) {
+        if (e.rule !== rule || col < e.c0 || col > e.c1) continue;
+        for (let r = e.r0; r <= e.r1; r++) visit(r);
+      }
+    };
+    const ownKey = keyOf(row, value);
+    if (ownKey === null) return false;
+
+    const cache = ctx.uniqueCache;
+    if (cache) {
+      let perCol = cache.get(rule);
+      if (!perCol) cache.set(rule, (perCol = new Map()));
+      let counts = perCol.get(col);
+      if (!counts) {
+        counts = new Map();
+        const built = counts;
+        peerRows((r) => {
+          const k = keyOf(r, undefined);
+          if (k !== null) built.set(k, (built.get(k) ?? 0) + 1);
+        });
+        perCol.set(col, counts);
+      }
+      // The cache reflects stored values, so the cell being evaluated counts once itself.
+      return (counts.get(ownKey) ?? 0) > 1;
+    }
+    let conflict = false;
+    peerRows((r) => {
+      if (conflict || r === row) return;
+      if (keyOf(r, undefined) === ownKey) conflict = true;
+    });
+    return conflict;
+  }
+
+  /**
+   * Checks `value` as if it were written at `address`. `ctx` gives `unique` and
+   * `custom` rules access to other cells; without it `unique` always passes.
+   */
+  evaluate(address: CellAddress, value: CellValue, ctx?: EvalContext): ValidationResult {
     const rule = this.getValidation(address.row, address.col);
     if (!rule) return { ok: true, mode: "warn" };
     const mode = rule.mode ?? "warn";
     const m = this.#msg;
 
-    // Blank cells pass every rule (an empty string is how many hosts store "blank").
+    // `required` also counts whitespace-only text as blank.
+    if (rule.required && isBlank(value)) return { ok: false, mode, message: m.required() };
+    // Otherwise blank cells pass every rule (an empty string is how many hosts
+    // store "blank"); only `custom` still sees a "" value.
     if (value === null || (value === "" && rule.type !== "custom")) return { ok: true, mode };
 
     switch (rule.type) {
@@ -262,9 +401,19 @@ export class ValidationStore {
         return { ok: true, mode };
       }
       case "custom": {
-        const result = rule.validate(value, address);
+        const result = rule.validate(value, address, ctx ?? { getValue: () => null });
         return result === true ? { ok: true, mode } : { ok: false, mode, message: result };
+      }
+      case "unique": {
+        if (!ctx || !this.#uniqueConflict(rule, address.row, address.col, value, ctx)) {
+          return { ok: true, mode };
+        }
+        return { ok: false, mode, message: rule.message ?? m.duplicate() };
       }
     }
   }
+}
+
+function toRange(e: Entry): CellRange {
+  return { start: { row: e.r0, col: e.c0 }, end: { row: e.r1, col: e.c1 } };
 }
