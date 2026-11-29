@@ -53,7 +53,21 @@ export type NumberValidationRule = {
 
 export type TextValidationRule = {
   type: "text";
+  /** Maximum length, measured in `lengthUnit`. */
   maxLength?: number;
+  /**
+   * How `maxLength` counts: "codepoint" (default; 𠮷 and most emoji = 1),
+   * "grapheme" (user-perceived characters, e.g. 👨‍👩‍👧 = 1), "utf16" (JS
+   * `.length`; astral characters = 2) or "utf8" (bytes).
+   */
+  lengthUnit?: "utf16" | "codepoint" | "grapheme" | "utf8";
+  /**
+   * Rejects characters a legacy target cannot store. "cp932" accepts
+   * everything Windows-31J can encode (incl. NEC/IBM extensions such as 髙);
+   * "shift_jis" additionally rejects those vendor extensions. Half-width
+   * kana pass both; use `pattern` to forbid them.
+   */
+  charset?: "cp932" | "shift_jis";
   pattern?: RegExp;
   mode?: ValidationMode;
 };

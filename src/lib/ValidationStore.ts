@@ -5,6 +5,12 @@ import type {
   ValidationRule,
   ValidationResult,
 } from "./types.ts";
+import {
+  findUnencodable,
+  measureLength,
+  validationMessagesEn,
+  type ValidationMessages,
+} from "./messages.ts";
 
 interface Entry {
   r0: number;
@@ -45,6 +51,12 @@ export class ValidationStore {
   #all = new Set<Entry>();
   #byRow = new Map<number, Set<Entry>>();
   #tall = new Set<Entry>();
+  #msg: ValidationMessages = validationMessagesEn;
+
+  /** Overrides built-in messages; omitted entries keep the English default. */
+  setMessages(messages?: Partial<ValidationMessages>): void {
+    this.#msg = { ...validationMessagesEn, ...messages };
+  }
 
   #add(e: Entry): void {
     this.#all.add(e);
@@ -161,6 +173,7 @@ export class ValidationStore {
     const rule = this.getValidation(address.row, address.col);
     if (!rule) return { ok: true, mode: "warn" };
     const mode = rule.mode ?? "warn";
+    const m = this.#msg;
 
     // Blank cells pass every rule (an empty string is how many hosts store "blank").
     if (value === null || (value === "" && rule.type !== "custom")) return { ok: true, mode };
@@ -183,18 +196,16 @@ export class ValidationStore {
             : {
                 ok: false,
                 mode,
-                message: `Value must be a comma-separated list of: ${options.join(", ")}`,
+                message: m.listMultiple(options, rule.separator ?? ","),
               };
         }
         const ok = typeof value === "string" && options.includes(value);
-        return ok
-          ? { ok: true, mode }
-          : { ok: false, mode, message: `Value must be one of: ${options.join(", ")}` };
+        return ok ? { ok: true, mode } : { ok: false, mode, message: m.listOne(options) };
       }
       case "checkbox": {
         return typeof value === "boolean"
           ? { ok: true, mode }
-          : { ok: false, mode, message: "Value must be true or false" };
+          : { ok: false, mode, message: m.checkbox() };
       }
       case "number": {
         const num =
@@ -204,42 +215,49 @@ export class ValidationStore {
               ? Number(value)
               : NaN;
         if (!Number.isFinite(num)) {
-          return { ok: false, mode, message: "Value must be a number" };
+          return { ok: false, mode, message: m.number() };
         }
         if (rule.integer && !Number.isInteger(num)) {
-          return { ok: false, mode, message: "Value must be an integer" };
+          return { ok: false, mode, message: m.integer() };
         }
         if (rule.min !== undefined && num < rule.min) {
-          return { ok: false, mode, message: `Value must be >= ${rule.min}` };
+          return { ok: false, mode, message: m.numberMin(rule.min) };
         }
         if (rule.max !== undefined && num > rule.max) {
-          return { ok: false, mode, message: `Value must be <= ${rule.max}` };
+          return { ok: false, mode, message: m.numberMax(rule.max) };
         }
         return { ok: true, mode };
       }
       case "text": {
         const str = String(value);
-        if (rule.maxLength !== undefined && str.length > rule.maxLength) {
-          return { ok: false, mode, message: `Value must be at most ${rule.maxLength} characters` };
+        const unit = rule.lengthUnit ?? "codepoint";
+        if (rule.maxLength !== undefined && measureLength(str, unit) > rule.maxLength) {
+          return { ok: false, mode, message: m.maxLength(rule.maxLength, unit) };
         }
         if (
           rule.pattern &&
           !new RegExp(rule.pattern.source, rule.pattern.flags.replace(/[gy]/g, "")).test(str)
         ) {
-          return { ok: false, mode, message: "Value does not match the required pattern" };
+          return { ok: false, mode, message: m.pattern() };
+        }
+        if (rule.charset) {
+          const bad = findUnencodable(str, rule.charset);
+          if (bad.length > 0) {
+            return { ok: false, mode, message: m.charset(rule.charset, bad) };
+          }
         }
         return { ok: true, mode };
       }
       case "date": {
         const str = String(value);
         if (!isRealIsoDate(str)) {
-          return { ok: false, mode, message: "Value must be a date in YYYY-MM-DD format" };
+          return { ok: false, mode, message: m.date() };
         }
         if (rule.min !== undefined && str < rule.min) {
-          return { ok: false, mode, message: `Date must be on or after ${rule.min}` };
+          return { ok: false, mode, message: m.dateMin(rule.min) };
         }
         if (rule.max !== undefined && str > rule.max) {
-          return { ok: false, mode, message: `Date must be on or before ${rule.max}` };
+          return { ok: false, mode, message: m.dateMax(rule.max) };
         }
         return { ok: true, mode };
       }

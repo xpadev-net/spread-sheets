@@ -206,6 +206,11 @@ function App() {
             "What Enter/Tab does with a value a reject-mode rule refuses. discard (default) closes the editor and keeps the old value; keep-editing leaves it open with the rule's message shown (Escape reverts). Blur/click-away commits still discard.",
           ],
           [
+            <C key="a">messages?</C>,
+            <C key="b">{"Partial<ValidationMessages>"}</C>,
+            "Overrides for the built-in validation messages (each is a function). Pass validationMessagesJa for Japanese; omitted entries stay English.",
+          ],
+          [
             <C key="a">onChangeBatch?</C>,
             <C key="b">{"(events: CellChangeEvent[]) => void"}</C>,
             "Fires once per operation (paste, fill, delete, setRangeValues, undo/redo, …) with every cell change it committed, after the per-cell onChange calls. Not fired when nothing changed.",
@@ -426,7 +431,9 @@ type NumberValidationRule = {
 
 type TextValidationRule = {
   type: "text";
-  maxLength?: number;
+  maxLength?: number; // counted in lengthUnit
+  lengthUnit?: "codepoint" | "grapheme" | "utf16" | "utf8"; // default "codepoint"
+  charset?: "cp932" | "shift_jis"; // reject chars the legacy encoding can't store (e.g. 😀; "shift_jis" also rejects 髙 ① ㈱)
   pattern?: RegExp;
   mode?: "reject" | "warn";
 };
