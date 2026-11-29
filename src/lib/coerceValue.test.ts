@@ -75,8 +75,7 @@ describe("date normalization", () => {
     ["令和元年5月1日", "2019-05-01"],
     ["H31/4/30", "2019-04-30"],
     ["45296", "2024-01-05"],
-    ["61", "1900-03-01"],
-    ["1", "1900-01-01"],
+    ["10000", "1927-05-18"],
     ["2024-01-05", "2024-01-05"],
   ])("%s -> %s", (input, out) => {
     expect(coerceValue(input, rule)).toBe(out);
@@ -84,6 +83,6 @@ describe("date normalization", () => {
   it("leaves unrecognised or impossible dates as typed", () => {
     expect(coerceValue("2024/2/30", rule)).toBe("2024/2/30");
     expect(coerceValue("hello", rule)).toBe("hello");
-    expect(coerceValue("60", rule)).toBe("60");
+    expect(coerceValue("5", rule)).toBe("5");
   });
 });

@@ -86,16 +86,11 @@ export function parseDateToIso(input: string): string | null {
     const y = m[2] === "元" ? 1 : +m[2];
     return isoIfReal(base + y, +m[3], +m[4]);
   }
-  if (/^\d{1,7}(\.\d+)?$/.test(s)) {
+  if (/^\d{5,7}(\.\d+)?$/.test(s)) {
+    // Excel 1900 date system. Small numbers (< 10000, before 1927) are far more likely
+    // typos than dates, so they are left for validation to flag.
     const serial = Math.floor(Number(s));
-    if (serial < 1 || serial > 2958465) return null;
-    // Excel's 1900 system counts a phantom 1900-02-29; serials >= 61 are offset by 1 day.
-    if (serial < 61) {
-      const d = new Date(Date.UTC(1899, 11, 31 + serial));
-      return serial === 60
-        ? null
-        : isoIfReal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-    }
+    if (serial < 10000 || serial > 2958465) return null;
     const d = new Date(Date.UTC(1899, 11, 30 + serial));
     return isoIfReal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
   }
