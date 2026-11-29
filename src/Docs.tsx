@@ -231,6 +231,11 @@ function App() {
             "How autofill from a single numeric cell behaves: increment (default) adds 1 per step, copy repeats the value like Excel/Sheets. Filling from 2+ numeric cells always continues their arithmetic series.",
           ],
           [
+            <C key="a">pasteHeader?</C>,
+            <C key="b">{'"off" | "skip" | "auto"'}</C>,
+            'First-row handling when pasting external data. "skip" always drops it; "auto" drops it when it names columns (ColumnDef.header / key) and writes each pasted column into the column it names. Default "off".',
+          ],
+          [
             <C key="a">freezeRows?</C>,
             <C key="b">number</C>,
             "Number of leading rows kept in place while scrolling. Default 0. Overrides a runtime setFrozen() whenever it changes.",
@@ -312,8 +317,16 @@ function App() {
             "Snapshot of the entire sheet, always rows × cols.",
           ],
           [
-            <C key="a">setData(data)</C>,
-            "Replaces the entire sheet. data must be exactly rows × cols (throws RangeError otherwise). A programmatic reset, not a user edit: does not fire onChange, ignores reject rules, clears undo/redo history, and re-evaluates warnings.",
+            <C key="a">getRecords(options?)</C>,
+            'The sheet as objects keyed by ColumnDef.key (else header, else the column index). Empty cells (null and "") become emptyValue (null by default); skipEmptyRows: true | "trailing" drops blank rows.',
+          ],
+          [
+            <C key="a">toText(options?)</C>,
+            'The sheet as TSV (default) or RFC 4180 CSV ({ format: "csv" }), optionally with a header row ({ header: true }).',
+          ],
+          [
+            <C key="a">setData(data, options?)</C>,
+            'Replaces the entire sheet. Without options data must be exactly rows × cols (throws RangeError otherwise). { resize: "rows" } adapts the row count, { resize: true } rows and columns; the new size is reported via onStructureChange (type "setData"), so update rows / cols to match. A programmatic reset, not a user edit: does not fire onChange, ignores reject rules, clears undo/redo history, and re-evaluates warnings.',
           ],
           [
             <C key="a">setValidation(range, rule | null)</C>,
@@ -383,6 +396,7 @@ type CellRange = { start: CellAddress; end: CellAddress }; // inclusive`}</Pre>
       <h3 style={styles.h3}>ColumnDef</h3>
       <Pre>{`type ColumnDef = {
   width?: number;              // pixels; default 100
+  key?: string;                // field name in getRecords(); also matches a pasted header row
   header?: string;             // shown instead of the A/B/C… label; ellipsized if it overflows
   overflow?: "ellipsis" | "wrap"; // default "ellipsis"
   hidden?: boolean;            // start hidden (zero width); toggle later with setColumnHidden
@@ -505,7 +519,7 @@ type CheckboxValidationRule = {
 
       <h3 style={styles.h3}>StructureChangeEvent</h3>
       <Pre>{`type StructureChangeEvent = {
-  type: "insertRows" | "deleteRows" | "insertCols" | "deleteCols";
+  type: "insertRows" | "deleteRows" | "insertCols" | "deleteCols" | "setData"; // "setData": at/count are 0
   at: number;    // index of the first inserted / deleted row or column
   count: number;
   rows: number;  // dimensions after the change

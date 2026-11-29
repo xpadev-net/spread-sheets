@@ -29,6 +29,14 @@ import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
 import { planPaste } from "./pastePlan.ts";
 import { parseClipboardData } from "./parseClipboard.ts";
+import { matchHeaderRow } from "./pasteHeader.ts";
+import {
+  buildRecords,
+  columnKeys,
+  toDelimitedText,
+  type RecordOptions,
+  type TextExportOptions,
+} from "./records.ts";
 import { EditorOverlay, type EditorOverlayHandle, type JumpTarget } from "./EditorOverlay.tsx";
 import { DropdownOverlay } from "./DropdownOverlay.tsx";
 import { FillHandle } from "./FillHandle.tsx";
@@ -47,6 +55,25 @@ import {
   type ValidationRule,
   normalizeRange,
 } from "./types.ts";
+
+/**
+ * How a pasted external grid's first row is treated: "off" (default) pastes
+ * it like any other row; "skip" always drops it; "auto" drops it when it names
+ * the sheet's columns (`ColumnDef.header` / `key`) and then writes each pasted
+ * column into the column it names, wherever it sits in the source.
+ */
+export type PasteHeaderMode = "off" | "skip" | "auto";
+
+export type SetDataOptions = {
+  /**
+   * Adapt the sheet's size to `data` instead of requiring an exact match:
+   * `"rows"` resizes the rows only (every row must fit within `cols`; shorter
+   * rows are padded), `true` resizes rows and columns (the widest row sets
+   * `cols`). The new size is reported via `onStructureChange` (type
+   * "setData"); update `rows` / `cols` to match.
+   */
+  resize?: boolean | "rows";
+};
 
 export type SpreadsheetProps = {
   rows: number;
@@ -98,6 +125,8 @@ export type SpreadsheetProps = {
    * next render agrees. Undo history is cleared by structural changes.
    */
   onStructureChange?: (e: StructureChangeEvent) => void;
+  /** First-row handling of pasted external data. See `PasteHeaderMode`. Defaults to "off". */
+  pasteHeader?: PasteHeaderMode;
   /** Number of leading rows kept in place while scrolling. Defaults to 0. */
   freezeRows?: number;
   /** Number of leading columns kept in place while scrolling. Defaults to 0. */
@@ -172,9 +201,10 @@ export type ContextMenuEvent = {
 };
 
 export type StructureChangeEvent = {
-  type: "insertRows" | "deleteRows" | "insertCols" | "deleteCols";
-  /** Index of the first inserted / deleted row or column. */
+  type: "insertRows" | "deleteRows" | "insertCols" | "deleteCols" | "setData";
+  /** Index of the first inserted / deleted row or column (0 for "setData"). */
   at: number;
+  /** Number of rows or columns inserted / deleted (0 for "setData"). */
   count: number;
   /** Dimensions after the change. */
   rows: number;
@@ -206,7 +236,15 @@ export type SpreadsheetHandle = {
     rejections: { address: CellAddress; message: string }[];
   };
   getData: () => CellValue[][];
-  setData: (data: CellValue[][]) => void;
+  /**
+   * The sheet as an array of objects keyed by `ColumnDef.key` (else `header`,
+   * else the column index). Empty cells are `null` (or `""` with
+   * `emptyValue: ""`); `skipEmptyRows` drops blank rows.
+   */
+  getRecords: (options?: RecordOptions) => Record<string, CellValue>[];
+  /** The sheet as TSV (default) or CSV text, optionally with a header row. */
+  toText: (options?: TextExportOptions) => string;
+  setData: (data: CellValue[][], options?: SetDataOptions) => void;
   setValidation: (range: CellRange, rule: ValidationRule | null) => void;
   getValidation: (row: number, col: number) => ValidationRule | null;
   /**
@@ -335,6 +373,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       onRowResize,
       onContextMenu,
       onStructureChange,
+      pasteHeader = "off",
       freezeRows = 0,
       freezeCols = 0,
       autoFocus = true,
@@ -356,6 +395,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
 
     // Latest-ref pattern: callbacks may be inline functions; keep subscriptions
     // and the imperative handle stable by always calling through the ref.
+    const columnsRef = useRef(columns);
+    columnsRef.current = columns;
     const callbacksRef = useRef({
       onChange,
       onChangeBatch,
@@ -1595,6 +1636,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         rawValues = parseClipboardData(clipboardData);
         if (!rawValues?.length || !rawValues[0]?.length) values = clipboardRef.current;
       }
+      let columnMap: (number | null)[] | null = null;
+      if (rawValues && pasteHeader !== "off" && rawValues.length > 1) {
+        if (pasteHeader === "skip") rawValues = rawValues.slice(1);
+        else {
+          columnMap = matchHeaderRow(rawValues, columns, dataModel.cols);
+          if (columnMap) rawValues = rawValues.slice(1);
+        }
+      }
       let grid: CellValue[][] | null = values ?? rawValues;
       if (!grid?.length || !grid[0]?.length) return;
 
@@ -1613,6 +1662,42 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         }
       }
       const srcRows = grid.length;
+      if (columnMap) {
+        // Header-named paste: each source column lands in the column it names.
+        const named = columnMap.filter((t): t is number => t !== null);
+        const rowPlan = planPaste(
+          selection,
+          srcRows,
+          1,
+          dataModel.rows,
+          dataModel.cols,
+          pasteOverflow === "expand-rows",
+        );
+        if (rowPlan.rowsToAdd > 0)
+          structure("insertRows", "row", dataModel.rows, rowPlan.rowsToAdd);
+        const mapped: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
+        for (let r = selection.start.row; r <= rowPlan.endRow; r++) {
+          const line = grid[r - selection.start.row];
+          columnMap.forEach((target, j) => {
+            if (target === null) return;
+            const cell = line[j] ?? null;
+            mapped.push({
+              address: { row: r, col: target },
+              value:
+                typeof cell === "string" && raw
+                  ? coerceValue(cell, validationStore.getValidation(r, target))
+                  : cell,
+              source: "paste",
+            });
+          });
+        }
+        commitCells(mapped);
+        selectionManager.setRange({
+          start: { row: selection.start.row, col: Math.min(...named) },
+          end: { row: rowPlan.endRow, col: Math.max(...named) },
+        });
+        return;
+      }
       const srcCols = Math.max(...grid.map((row) => row.length));
       const plan = planPaste(
         selection,
@@ -1835,28 +1920,100 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         getData() {
           return dataModel.getSnapshot();
         },
-        setData(data) {
-          if (data.length !== dataModel.rows) {
-            throw new RangeError(
-              `setData expected ${dataModel.rows} rows, received ${data.length}`,
-            );
+        getRecords(options) {
+          return buildRecords(
+            dataModel.getSnapshot(),
+            columnKeys(columnsRef.current, dataModel.cols),
+            options,
+          );
+        },
+        toText(options) {
+          let headerRow: string[] | null = null;
+          if (options?.header) {
+            const cols = columnsRef.current;
+            const keys = columnKeys(cols, dataModel.cols);
+            headerRow = keys.map((k, c) => cols?.[c]?.header ?? k);
           }
-          for (let r = 0; r < data.length; r++) {
-            if (data[r].length !== dataModel.cols) {
+          return toDelimitedText(dataModel.getSnapshot(), headerRow, options);
+        },
+        setData(data, options) {
+          const resize = options?.resize ?? false;
+          let next = data;
+          let resized = false;
+          if (resize) {
+            if (data.length < 1) throw new RangeError("setData: data must have at least one row");
+            let width = 1;
+            for (const row of data) if (row.length > width) width = row.length;
+            const targetCols = resize === true ? width : dataModel.cols;
+            if (width > targetCols) {
               throw new RangeError(
-                `setData expected ${dataModel.cols} columns on row ${r}, received ${data[r].length}`,
+                `setData expected at most ${targetCols} columns, received ${width}`,
               );
+            }
+            next = data.map((row) =>
+              row.length === targetCols
+                ? row
+                : row.concat(Array(targetCols - row.length).fill(null)),
+            );
+            const oldRows = dataModel.rows;
+            const oldCols = dataModel.cols;
+            resized = next.length !== oldRows || targetCols !== oldCols;
+            if (resized) {
+              if (isComposingRef.current) return;
+              if (editingRef.current) {
+                editorRef.current?.reset();
+                setEditing(false);
+              }
+              dataModel.resize(next.length, targetCols);
+              validationStore.resizeAxis("row", oldRows, next.length);
+              validationStore.resizeAxis("col", oldCols, targetCols);
+              if (next.length !== oldRows) {
+                gridRenderer.shiftAxis(
+                  "row",
+                  Math.min(oldRows, next.length),
+                  next.length - oldRows,
+                );
+              }
+              if (targetCols !== oldCols) {
+                gridRenderer.shiftAxis("col", Math.min(oldCols, targetCols), targetCols - oldCols);
+              }
+              selectionManager.resize(next.length, targetCols);
+            }
+          } else {
+            if (data.length !== dataModel.rows) {
+              throw new RangeError(
+                `setData expected ${dataModel.rows} rows, received ${data.length}`,
+              );
+            }
+            for (let r = 0; r < data.length; r++) {
+              if (data[r].length !== dataModel.cols) {
+                throw new RangeError(
+                  `setData expected ${dataModel.cols} columns on row ${r}, received ${data[r].length}`,
+                );
+              }
             }
           }
           // A programmatic full replacement, not a user edit: skip onChange and
           // reject rules, drop undo history, and re-evaluate every warning.
-          dataModel.loadSnapshot(data);
+          dataModel.loadSnapshot(next);
           history.clear();
           if (validateOnLoad) {
             revalidateRange(dataModel, validationStore, {
               start: { row: 0, col: 0 },
               end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
             });
+          }
+          if (resize) {
+            drawNow();
+            if (resized) {
+              callbacksRef.current.onStructureChange?.({
+                type: "setData",
+                at: 0,
+                count: 0,
+                rows: dataModel.rows,
+                cols: dataModel.cols,
+              });
+            }
           }
         },
         insertRows: (at, count = 1) => structure("insertRows", "row", at, count),

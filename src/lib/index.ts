@@ -4,6 +4,8 @@ export { Spreadsheet } from "./Spreadsheet.tsx";
 export type {
   SpreadsheetProps,
   SpreadsheetHandle,
+  PasteHeaderMode,
+  SetDataOptions,
   StructureChangeEvent,
   BeforePasteEvent,
   PasteResultEvent,
@@ -13,6 +15,7 @@ export type {
 } from "./Spreadsheet.tsx";
 export { normalizers, parseDateToIso } from "./normalize.ts";
 export type { Normalizer } from "./normalize.ts";
+export type { RecordOptions, TextExportOptions } from "./records.ts";
 export type {
   CellValue,
   CellAddress,
