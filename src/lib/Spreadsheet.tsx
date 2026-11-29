@@ -16,7 +16,14 @@ import { ValidationStore } from "./ValidationStore.ts";
 import { SelectionManager } from "./SelectionManager.ts";
 import { resolveTheme } from "./theme.ts";
 import { GridRenderer, columnLabel, HEADER_HEIGHT, HEADER_WIDTH } from "./GridRenderer.ts";
-import { commitCellValue, revalidateRange, writeCellValueUnchecked } from "./commitCellValue.ts";
+import {
+  commitCellValue,
+  revalidateAll,
+  revalidateRange,
+  revalidateUniquePeers,
+  revalidateUniqueRules,
+  writeCellValueUnchecked,
+} from "./commitCellValue.ts";
 import { coerceExistingEdit, coerceValue, editorTextFor } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
@@ -34,6 +41,7 @@ import {
   type CellRange,
   type CellValue,
   type ColumnDef,
+  type InvalidCell,
   type TextOverflowMode,
   type ValidationErrorEvent,
   type ValidationRule,
@@ -201,6 +209,29 @@ export type SpreadsheetHandle = {
   setData: (data: CellValue[][]) => void;
   setValidation: (range: CellRange, rule: ValidationRule | null) => void;
   getValidation: (row: number, col: number) => ValidationRule | null;
+  /**
+   * Cells currently flagged invalid, in row-major order — warn-mode and
+   * reject-mode alike (reject only blocks new input; pre-existing bad values
+   * are flagged). Reflects the markers on screen; call `validate()` first to
+   * re-check everything from scratch.
+   */
+  getInvalidCells: () => InvalidCell[];
+  /** True when at least one cell is flagged invalid. */
+  hasErrors: () => boolean;
+  /**
+   * Re-evaluates every cell that has a rule against the current data (picking
+   * up `custom` rules that depend on other cells, blank `required` cells…),
+   * refreshes the markers and returns the invalid cells. Use as the final
+   * check before submitting.
+   */
+  validate: () => InvalidCell[];
+  /**
+   * Moves the selection to the next (`direction` 1, default) or previous (-1)
+   * invalid cell after the active cell in row-major order, wrapping around,
+   * and scrolls it into view. Returns it, or null when nothing is invalid.
+   * Also bound to F8 / Shift+F8.
+   */
+  goToNextError: (direction?: 1 | -1) => CellAddress | null;
   getSelection: () => CellRange;
   setSelection: (range: CellRange) => void;
   /** Scrolls the minimum amount needed to bring the cell fully into view. */
@@ -494,6 +525,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         else rejected.push(address);
       }
       if (batch.length > 0) {
+        revalidateUniquePeers(
+          dataModel,
+          validationStore,
+          batch.map((e) => e.address),
+        );
         history.push(batch);
         callbacksRef.current.onChangeBatch?.(batch.map((e) => ({ ...e })));
       }
@@ -513,6 +549,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         if (oldValue !== value)
           events.push({ address: entry.address, oldValue, newValue: value, source: direction });
       }
+      revalidateUniquePeers(
+        dataModel,
+        validationStore,
+        batch.map((e) => e.address),
+      );
       if (events.length > 0) callbacksRef.current.onChangeBatch?.(events);
       // Plain loop: spreading a 100k+ entry batch into Math.min overflows the stack.
       let minRow = Infinity;
@@ -529,6 +570,26 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         start: { row: minRow, col: minCol },
         end: { row: maxRow, col: maxCol },
       });
+    }
+
+    function goToNextError(direction: 1 | -1): CellAddress | null {
+      const invalid = dataModel.getWarnings();
+      if (invalid.length === 0) return null;
+      const { row, col } = selectionManager.focus;
+      const after = (a: CellAddress) => a.row > row || (a.row === row && a.col > col);
+      let target: CellAddress;
+      if (direction === 1) {
+        target = (invalid.find((w) => after(w.address)) ?? invalid[0]).address;
+      } else {
+        const before = invalid.filter(
+          (w) => !after(w.address) && !(w.address.row === row && w.address.col === col),
+        );
+        target = (before[before.length - 1] ?? invalid[invalid.length - 1]).address;
+      }
+      selectionManager.moveTo(target, false);
+      scrollToCell(target.row, target.col);
+      requestRedraw();
+      return target;
     }
 
     function handleUndo() {
@@ -1704,6 +1765,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       }
       dataModel.shiftAxis(axis, at, delta);
       validationStore.shiftAxis(axis, at, delta);
+      revalidateUniqueRules(dataModel, validationStore);
       gridRenderer.shiftAxis(axis, at, delta);
       selectionManager.resize(dataModel.rows, dataModel.cols);
       history.clear();
@@ -1805,10 +1867,31 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           const normalized = normalizeRange(range);
           validationStore.setValidation(normalized, rule);
           revalidateRange(dataModel, validationStore, normalized);
+          // A unique rule's scope (and clashes outside `range`) just changed.
+          revalidateUniquePeers(dataModel, validationStore, [
+            normalized.start,
+            normalized.end,
+            { row: normalized.start.row, col: normalized.end.col },
+            { row: normalized.end.row, col: normalized.start.col },
+          ]);
           requestRedraw();
         },
         getValidation(row, col) {
           return validationStore.getValidation(row, col);
+        },
+        getInvalidCells() {
+          return dataModel.getWarnings().map((w) => ({ address: w.address, message: w.message }));
+        },
+        hasErrors() {
+          return dataModel.getWarnings().length > 0;
+        },
+        validate() {
+          revalidateAll(dataModel, validationStore);
+          requestRedraw();
+          return dataModel.getWarnings();
+        },
+        goToNextError(direction = 1) {
+          return goToNextError(direction);
         },
         getSelection() {
           return selectionManager.getRange();
@@ -2128,6 +2211,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
                 onPaste={handlePaste}
                 onDeleteSelection={handleDeleteSelection}
                 onUndo={handleUndo}
+                onNextError={goToNextError}
                 onRedo={handleRedo}
                 onValueChange={(value) => {
                   setFilterText(value);
