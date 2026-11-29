@@ -1,3 +1,6 @@
+/** Placeholder for <br> while whitespace is collapsed. */
+const BR = "\uE000";
+
 function normalizeRows(rows: string[][]): string[][] {
   const maxCols = Math.max(0, ...rows.map((row) => row.length));
   return rows.map((row) => row.concat(Array(maxCols - row.length).fill("")));
@@ -24,8 +27,13 @@ function parseHtmlTable(html: string): string[][] | null {
     const out: string[] = [];
     for (const cell of Array.from(tr.querySelectorAll("td, th"))) {
       if (cell.closest("tr") !== tr) continue;
-      for (const br of Array.from(cell.querySelectorAll("br"))) br.replaceWith("\n");
-      const text = (cell.textContent ?? "").trim();
+      for (const br of Array.from(cell.querySelectorAll("br"))) br.replaceWith(BR);
+      // HTML collapses source whitespace (Excel wraps long cells mid-text), so
+      // do the same; only <br> is a real line break. NBSP is kept as data.
+      const text = (cell.textContent ?? "")
+        .replace(/[ \t\r\n\f]+/g, " ")
+        .replace(/ ?\uE000 ?/g, "\n")
+        .trim();
       const span = Math.max(1, Number.parseInt(cell.getAttribute("colspan") ?? "1", 10) || 1);
       out.push(text);
       for (let i = 1; i < Math.min(span, 1000); i++) out.push("");

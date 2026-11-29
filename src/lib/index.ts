@@ -27,3 +27,5 @@ export type {
   CellChangeSource,
   TextOverflowMode,
 } from "./types.ts";
+export { validationMessagesEn, validationMessagesJa } from "./messages.ts";
+export type { ValidationMessages, LengthUnit, Charset } from "./messages.ts";

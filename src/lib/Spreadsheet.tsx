@@ -25,6 +25,7 @@ import { EditorOverlay, type EditorOverlayHandle, type JumpTarget } from "./Edit
 import { DropdownOverlay } from "./DropdownOverlay.tsx";
 import { FillHandle } from "./FillHandle.tsx";
 import { WarningTooltip } from "./WarningTooltip.tsx";
+import { validationMessagesEn, type ValidationMessages } from "./messages.ts";
 import {
   type CellAddress,
   type CellChangeEvent,
@@ -66,6 +67,12 @@ export type SpreadsheetProps = {
    * so the user can fix the input or press Escape to revert.
    */
   rejectBehavior?: "discard" | "keep-editing";
+  /**
+   * Overrides for the built-in validation messages (e.g. `validationMessagesJa`).
+   * Omitted entries fall back to English. Applies to rules evaluated after
+   * mount; changing it re-evaluates existing cells.
+   */
+  messages?: Partial<ValidationMessages>;
   /** Focus the grid on mount. Defaults to true; set false to avoid stealing focus from other inputs. */
   autoFocus?: boolean;
   /**
@@ -260,6 +267,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       fillSingleNumber,
       validateOnLoad = true,
       rejectBehavior = "discard",
+      messages,
     } = props;
     const ariaLabel = props.ariaLabel ?? "スプレッドシート";
     const idPrefix = useId();
@@ -299,6 +307,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
     const validationStoreRef = useRef<ValidationStore | null>(null);
     if (!validationStoreRef.current) {
       const store = new ValidationStore();
+      store.setMessages(messages);
       if (validations) {
         for (const v of validations) store.setValidation(v.range, v.rule);
       }
@@ -790,6 +799,23 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       });
       drawNow();
     }, [validations, dataModel, validationStore, drawNow]);
+
+    // Follow `messages` changes (shallow compare, so an inline object is fine).
+    const appliedMessagesRef = useRef(messages);
+    useLayoutEffect(() => {
+      const prev = appliedMessagesRef.current;
+      const a = (prev ?? {}) as Record<string, unknown>;
+      const b = (messages ?? {}) as Record<string, unknown>;
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+      if ([...keys].every((k) => a[k] === b[k])) return;
+      appliedMessagesRef.current = messages;
+      validationStore.setMessages(messages);
+      revalidateRange(dataModel, validationStore, {
+        start: { row: 0, col: 0 },
+        end: { row: dataModel.rows - 1, col: dataModel.cols - 1 },
+      });
+      drawNow();
+    }, [messages, dataModel, validationStore, drawNow]);
 
     const toCanvasLocal = useCallback(
       (clientX: number, clientY: number): { x: number; y: number } | null => {
@@ -1627,7 +1653,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           if (rejected.length === 0) return { ok: true };
           return {
             ok: false,
-            message: validationStore.evaluate(address, value).message ?? "Invalid value",
+            message:
+              validationStore.evaluate(address, value).message ?? validationMessagesEn.invalid(),
           };
         },
         getRangeValues(range) {
@@ -1654,7 +1681,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
             address,
             message:
               validationStore.evaluate(address, pairs.find((p) => p.address === address)!.value)
-                .message ?? "Invalid value",
+                .message ?? validationMessagesEn.invalid(),
           }));
           const rejectedKeys = new Set(rejected.map((a) => `${a.row},${a.col}`));
           const applied = pairs
@@ -1973,7 +2000,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
                     setEditRejection({
                       address,
                       message:
-                        validationStore.evaluate(address, coerced).message ?? "Invalid value",
+                        validationStore.evaluate(address, coerced).message ??
+                        validationMessagesEn.invalid(),
                     });
                     return false;
                   }
