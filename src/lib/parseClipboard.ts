@@ -6,6 +6,39 @@ function normalizeRows(rows: string[][]): string[][] {
   return rows.map((row) => row.concat(Array(maxCols - row.length).fill("")));
 }
 
+export type TableCell = { text: string; colspan: number; rowspan: number };
+
+const MAX_SPAN = 1000;
+
+/**
+ * Places <td>/<th> cells on a rectangular grid honouring colspan and
+ * rowspan: a spanning cell's text goes in its top-left slot and the slots it
+ * covers are left blank, so cells to the right of / below a merged cell stay
+ * in their true columns instead of shifting left.
+ */
+export function layoutTableCells(trs: TableCell[][]): string[][] {
+  const out: string[][] = trs.map(() => []);
+  // Columns already claimed in each row by a rowspan from an earlier row.
+  const taken: Set<number>[] = trs.map(() => new Set());
+  trs.forEach((cells, r) => {
+    let c = 0;
+    for (const cell of cells) {
+      while (taken[r].has(c)) c++;
+      const colspan = Math.min(Math.max(1, cell.colspan || 1), MAX_SPAN);
+      const rowspan = Math.min(Math.max(1, cell.rowspan || 1), MAX_SPAN, trs.length - r);
+      for (let dr = 0; dr < rowspan; dr++) {
+        for (let dc = 0; dc < colspan; dc++) {
+          if (dr > 0) taken[r + dr].add(c + dc);
+          out[r + dr][c + dc] = dr === 0 && dc === 0 ? cell.text : "";
+        }
+      }
+      c += colspan;
+    }
+  });
+  // Fill holes (slots claimed by a span but never reached) with blanks.
+  return out.map((row) => Array.from(row, (v) => v ?? ""));
+}
+
 /**
  * External spreadsheets — Google Sheets in particular — put a text/html
  * <table> flavor on the clipboard alongside text/plain when you copy a
@@ -23,8 +56,8 @@ function parseHtmlTable(html: string): string[][] | null {
     (tr) => tr.closest("table") === table,
   );
   if (trs.length === 0) return null;
-  const rows = trs.map((tr) => {
-    const out: string[] = [];
+  const spans: TableCell[][] = trs.map((tr) => {
+    const out: TableCell[] = [];
     for (const cell of Array.from(tr.querySelectorAll("td, th"))) {
       if (cell.closest("tr") !== tr) continue;
       for (const br of Array.from(cell.querySelectorAll("br"))) br.replaceWith(BR);
@@ -34,12 +67,15 @@ function parseHtmlTable(html: string): string[][] | null {
         .replace(/[ \t\r\n\f]+/g, " ")
         .replace(/ ?\uE000 ?/g, "\n")
         .trim();
-      const span = Math.max(1, Number.parseInt(cell.getAttribute("colspan") ?? "1", 10) || 1);
-      out.push(text);
-      for (let i = 1; i < Math.min(span, 1000); i++) out.push("");
+      out.push({
+        text,
+        colspan: Number.parseInt(cell.getAttribute("colspan") ?? "1", 10),
+        rowspan: Number.parseInt(cell.getAttribute("rowspan") ?? "1", 10),
+      });
     }
     return out;
   });
+  const rows = layoutTableCells(spans);
   return rows.some((row) => row.length > 0) ? rows : null;
 }
 
