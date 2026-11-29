@@ -5,6 +5,8 @@ export type {
   SpreadsheetProps,
   SpreadsheetHandle,
   StructureChangeEvent,
+  BeforePasteEvent,
+  PasteResultEvent,
   ColumnResizeEvent,
   RowResizeEvent,
   ContextMenuEvent,
