@@ -11,6 +11,8 @@ export type {
   RowResizeEvent,
   ContextMenuEvent,
 } from "./Spreadsheet.tsx";
+export { normalizers, parseDateToIso } from "./normalize.ts";
+export type { Normalizer } from "./normalize.ts";
 export type {
   CellValue,
   CellAddress,
