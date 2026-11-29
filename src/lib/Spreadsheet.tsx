@@ -20,6 +20,7 @@ import { commitCellValue, revalidateRange, writeCellValueUnchecked } from "./com
 import { coerceExistingEdit, coerceValue, editorTextFor } from "./coerceValue.ts";
 import { fillRange } from "./fillRange.ts";
 import { HistoryManager, type HistoryBatch } from "./HistoryManager.ts";
+import { planPaste } from "./pastePlan.ts";
 import { parseClipboardData } from "./parseClipboard.ts";
 import { EditorOverlay, type EditorOverlayHandle, type JumpTarget } from "./EditorOverlay.tsx";
 import { DropdownOverlay } from "./DropdownOverlay.tsx";
@@ -97,8 +98,50 @@ export type SpreadsheetProps = {
    * browser's native context menu is suppressed over the grid.
    */
   onContextMenu?: (e: ContextMenuEvent) => void;
+  /**
+   * What happens when pasted data runs past the last row. "expand-rows"
+   * (default) appends rows like Excel/Sheets (fires `onStructureChange`, so
+   * keep your `rows` prop in sync); "clip" drops the extra rows. Columns never
+   * grow, so extra columns are always dropped. Whatever is dropped is
+   * reported through `onPasteResult`.
+   */
+  pasteOverflow?: "expand-rows" | "clip";
+  /**
+   * Called with the parsed clipboard grid before anything is written. Return
+   * a replacement grid to transform it (strings in an external paste are still
+   * coerced per destination cell), `false`/`null` to cancel the paste, or
+   * nothing to proceed unchanged.
+   */
+  onBeforePaste?: (e: BeforePasteEvent) => CellValue[][] | false | null | void;
+  /** Fires after every paste that wrote or tried to write cells, summarising what happened. */
+  onPasteResult?: (e: PasteResultEvent) => void;
   /** Accessible name of the grid (read by screen readers). Defaults to "スプレッドシート". */
   ariaLabel?: string;
+};
+
+export type BeforePasteEvent = {
+  /** The pasted block, row-major. Strings are raw text when `raw` is true. */
+  grid: CellValue[][];
+  /** The selection the paste starts from (it may extend past it). */
+  target: CellRange;
+  /** True for text/HTML from outside the grid (values still to be coerced); false for an in-app copy. */
+  raw: boolean;
+};
+
+export type PasteResultEvent = {
+  /** Range the paste covered, after any row expansion. */
+  range: CellRange;
+  /** Cells whose value changed. */
+  written: number;
+  /** Cells that already held the pasted value. */
+  unchanged: number;
+  /** Cells refused by a `reject` validation rule. */
+  rejected: CellAddress[];
+  /** Rows appended to fit the paste (`pasteOverflow="expand-rows"`). */
+  rowsAdded: number;
+  /** Pasted rows / columns that did not fit and were dropped. */
+  overflowRows: number;
+  overflowCols: number;
 };
 
 export type ColumnResizeEvent = { col: number; width: number };
@@ -260,6 +303,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
       fillSingleNumber,
       validateOnLoad = true,
       rejectBehavior = "discard",
+      pasteOverflow = "expand-rows",
+      onBeforePaste,
+      onPasteResult,
     } = props;
     const ariaLabel = props.ariaLabel ?? "スプレッドシート";
     const idPrefix = useId();
@@ -459,11 +505,20 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           events.push({ address: entry.address, oldValue, newValue: value, source: direction });
       }
       if (events.length > 0) callbacksRef.current.onChangeBatch?.(events);
-      const rows = batch.map((e) => e.address.row);
-      const cols = batch.map((e) => e.address.col);
+      // Plain loop: spreading a 100k+ entry batch into Math.min overflows the stack.
+      let minRow = Infinity;
+      let maxRow = -Infinity;
+      let minCol = Infinity;
+      let maxCol = -Infinity;
+      for (const { address } of batch) {
+        if (address.row < minRow) minRow = address.row;
+        if (address.row > maxRow) maxRow = address.row;
+        if (address.col < minCol) minCol = address.col;
+        if (address.col > maxCol) maxCol = address.col;
+      }
       selectionManager.setRange({
-        start: { row: Math.min(...rows), col: Math.min(...cols) },
-        end: { row: Math.max(...rows), col: Math.max(...cols) },
+        start: { row: minRow, col: minCol },
+        end: { row: maxRow, col: maxCol },
       });
     }
 
@@ -1453,37 +1508,63 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         rawValues = parseClipboardData(clipboardData);
         if (!rawValues?.length || !rawValues[0]?.length) values = clipboardRef.current;
       }
-      const grid: (CellValue | string)[][] | null = values ?? rawValues;
+      let grid: CellValue[][] | null = values ?? rawValues;
       if (!grid?.length || !grid[0]?.length) return;
 
-      const srcRows = grid.length;
-      const srcCols = grid[0].length;
       const selection = selectionManager.getRange();
-      const selRows = selection.end.row - selection.start.row + 1;
-      const selCols = selection.end.col - selection.start.col + 1;
-      const destRows = Math.max(selRows, srcRows);
-      const destCols = Math.max(selCols, srcCols);
-      const destEndRow = Math.min(dataModel.rows - 1, selection.start.row + destRows - 1);
-      const destEndCol = Math.min(dataModel.cols - 1, selection.start.col + destCols - 1);
+      const raw = !values;
+      if (onBeforePaste) {
+        const out = onBeforePaste({
+          grid: grid.map((row) => [...row]),
+          target: { start: { ...selection.start }, end: { ...selection.end } },
+          raw,
+        });
+        if (out === false || out === null) return;
+        if (out) {
+          if (!out.length || !out[0]?.length) return;
+          grid = out;
+        }
+      }
+      const srcRows = grid.length;
+      const srcCols = Math.max(...grid.map((row) => row.length));
+      const plan = planPaste(
+        selection,
+        srcRows,
+        srcCols,
+        dataModel.rows,
+        dataModel.cols,
+        pasteOverflow === "expand-rows",
+      );
+      const { endRow: destEndRow, endCol: destEndCol } = plan;
+      // Appending rows is a structural change that clears undo history, so do it
+      // before the write that the user can then undo as one step.
+      if (plan.rowsToAdd > 0) structure("insertRows", "row", dataModel.rows, plan.rowsToAdd);
 
       const pairs: { address: CellAddress; value: CellValue; source: CellChangeSource }[] = [];
       for (let r = selection.start.row; r <= destEndRow; r++) {
         for (let c = selection.start.col; c <= destEndCol; c++) {
           const cell =
-            grid[(r - selection.start.row) % srcRows][(c - selection.start.col) % srcCols];
+            grid[(r - selection.start.row) % srcRows][(c - selection.start.col) % srcCols] ?? null;
           // Raw external text is converted per the destination cell's rule; typed in-app values pass through.
           const value: CellValue =
-            typeof cell === "string" && rawValues
+            typeof cell === "string" && raw
               ? coerceValue(cell, validationStore.getValidation(r, c))
               : cell;
           pairs.push({ address: { row: r, col: c }, value, source: "paste" });
         }
       }
-      commitCells(pairs);
+      const { batch, rejected } = commitCells(pairs);
 
-      selectionManager.setRange({
-        start: selection.start,
-        end: { row: destEndRow, col: destEndCol },
+      const range = { start: selection.start, end: { row: destEndRow, col: destEndCol } };
+      selectionManager.setRange(range);
+      onPasteResult?.({
+        range,
+        written: batch.length,
+        unchanged: pairs.length - batch.length - rejected.length,
+        rejected,
+        rowsAdded: plan.rowsToAdd,
+        overflowRows: plan.overflowRows,
+        overflowCols: plan.overflowCols,
       });
     }
 
