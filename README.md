@@ -159,6 +159,8 @@ type ColumnDef = {
   hidden?: boolean; // start hidden (zero width); toggle later with setColumnHidden
   align?: "left" | "center" | "right"; // default: numbers right, everything else left
   format?: (value: CellValue) => string; // display-only (e.g. thousands separators); editor text, copy/paste and getData keep the raw value
+  type?: "string" | "number" | "auto"; // "string" never converts text to numbers (IDs, codes, phone/postal keep "007", "1.0")
+  normalize?: (raw: string) => string; // cleans typed/pasted text first, e.g. normalizers.trimNfkc (full-width -> half-width)
 };
 ```
 
@@ -226,6 +228,7 @@ type DateValidationRule = {
   mode?: "reject" | "warn";
 };
 // Calendar-date validation only — values are plain 'YYYY-MM-DD' strings.
+// Typed or pasted text in other notations (2024/1/5, 20240105, 2024年1月5日, R6.1.5, Excel serial 45296) is converted to 'YYYY-MM-DD' automatically.
 // No Date object, no timezone conversion, no ISO datetime.
 
 type CustomValidationRule = {

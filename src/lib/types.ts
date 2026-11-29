@@ -125,6 +125,20 @@ export type ColumnDef = {
    * stored value, the editor text and copy/paste still use the raw value.
    */
   format?: (value: CellValue) => string;
+  /**
+   * Fixes the stored type of the column's cells for typed/pasted text.
+   * `"string"` never converts text to numbers, so IDs, codes and postal or
+   * phone numbers keep leading zeros and notation ("007", "1.0"). `"number"`
+   * parses like a `number` rule. Unset (or `"auto"`) infers per value. A
+   * validation rule of type `checkbox` still wins over this.
+   */
+  type?: "string" | "number" | "auto";
+  /**
+   * Cleans raw text before it is coerced and validated; applied to edits and
+   * to external (text) pastes, not to values copied inside the grid. Return
+   * the cleaned string. See the ready-made `normalizers` and `composeNormalizers`.
+   */
+  normalize?: (raw: string) => string;
 };
 
 export function normalizeRange(range: CellRange): CellRange {

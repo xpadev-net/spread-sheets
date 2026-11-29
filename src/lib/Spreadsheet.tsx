@@ -904,7 +904,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
         const parts = currentToken !== "" ? [...confirmed, currentToken] : confirmed;
         return parts.length > 0 ? parts.join(`${sep} `) : null;
       }
-      return coerceValue(raw, rule);
+      return coerceValue(raw, rule, columns?.[address.col]);
     }
 
     function commitEditIfAny() {
@@ -1548,7 +1548,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(
           // Raw external text is converted per the destination cell's rule; typed in-app values pass through.
           const value: CellValue =
             typeof cell === "string" && raw
-              ? coerceValue(cell, validationStore.getValidation(r, c))
+              ? coerceValue(cell, validationStore.getValidation(r, c), columns?.[c])
               : cell;
           pairs.push({ address: { row: r, col: c }, value, source: "paste" });
         }
